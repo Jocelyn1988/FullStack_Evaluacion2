@@ -18,7 +18,7 @@ public class AuthService {
     public Optional<AuthResponse> login(LoginRequest req) {
         return usuarioRepo.findByCorreo(req.getCorreo())
                 .filter(u -> encoder.matches(req.getPassword(), u.getPassword()))
-                .map(u -> new AuthResponse(jwtUtils.generarToken(u.getCorreo(), u.getRol()), u));
+                .map(u -> new AuthResponse(jwtUtils.generateToken(u.getCorreo()), u));
     }
 
     public Usuario registrar(Usuario usuario) {
