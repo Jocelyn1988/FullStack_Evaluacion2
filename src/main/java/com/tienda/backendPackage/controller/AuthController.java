@@ -10,7 +10,9 @@ import org.springframework.web.bind.annotation.*;
 @RestController
 @RequestMapping("/api/v1/auth")
 public class AuthController {
-    @Autowired private AuthService authService;
+
+    @Autowired
+    private AuthService authService;
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody LoginRequest req) {
@@ -19,7 +21,7 @@ public class AuthController {
                 .orElse(ResponseEntity.status(401).body("Credenciales incorrectas"));
     }
 
-    @PostMapping("/register")
+    @PostMapping({"/register", "/registro"})
     public ResponseEntity<?> register(@RequestBody Usuario usuario) {
         try {
             return ResponseEntity.ok(authService.registrar(usuario));

@@ -32,17 +32,19 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .cors(cors -> cors.configurationSource(req -> {
                 CorsConfiguration cfg = new CorsConfiguration();
-                cfg.setAllowedOrigins(List.of("http://localhost:5173", "http://localhost:3000"));
+                cfg.setAllowedOriginPatterns(List.of("http://localhost:*", "http://127.0.0.1:*"));
                 cfg.setAllowedMethods(List.of("GET", "POST", "PUT", "DELETE", "OPTIONS"));
                 cfg.setAllowedHeaders(List.of("*"));
+                cfg.setAllowCredentials(true);
                 return cfg;
             }))
             .sessionManagement(sm -> sm.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
+                .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/api/v1/auth/**", "/swagger-ui/**", "/v3/api-docs/**", "/h2-console/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/v1/productos/**", "/api/v1/categorias/**").permitAll()
                 .requestMatchers(HttpMethod.POST, "/api/v1/ordenes").authenticated()
-                .requestMatchers(HttpMethod.GET, "/api/v1/ordenes/**").hasAnyRole("ADMIN", "VENDEDOR")
+                .requestMatchers(HttpMethod.GET, "/api/v1/ordenes/**").authenticated()
                 .requestMatchers("/api/v1/usuarios/**").hasRole("ADMIN")
                 .anyRequest().hasRole("ADMIN")
             )
