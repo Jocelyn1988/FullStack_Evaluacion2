@@ -1,68 +1,56 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import AdminSidebar from '../components/AdminSidebar';
+import api from '../api/axiosConfig';
 import '../css/admin.css';
 
-const ordenesPorDefecto = [
-  {
-    id: "SO1001",
-    fecha: "2024-06-01",
-    cliente: "Acme Corporation",
-    email: "acme@empresa.com",
-    rut: "76.123.456-7",
-    direccion: "Av. Providencia 1234, Santiago",
-    estado: "Enviado",
-    metodoPago: "Tarjeta de Débito",
-    items: [
-      { producto: "Manzanas Fuji (10 kg)", cantidad: 10, precioUnitario: 1500, subtotal: 15000 },
-      { producto: "Miel Orgánica (2 frascos)", cantidad: 2, precioUnitario: 4500, subtotal: 9000 }
-    ],
-    total: 24000
-  },
-  {
-    id: "SO1002",
-    fecha: "2024-06-02",
-    cliente: "Bravo Solutions",
-    email: "contacto@bravo.cl",
-    rut: "77.987.654-3",
-    direccion: "Calle Valparaíso 456, Viña del Mar",
-    estado: "Pendiente",
-    metodoPago: "Transferencia Bancaria",
-    items: [
-      { producto: "Zanahorias Orgánicas (5 kg)", cantidad: 5, precioUnitario: 900, subtotal: 4500 },
-      { producto: "Leche Entera (5 litros)", cantidad: 5, precioUnitario: 1600, subtotal: 8000 }
-    ],
-    total: 12500
-  },
-  {
-    id: "SO1003",
-    fecha: "2024-06-03",
-    cliente: "Charlie's Workshop",
-    email: "charlie@workshop.com",
-    rut: "15.444.333-2",
-    direccion: "Calle Barros Arana 789, Concepción",
-    estado: "En proceso",
-    metodoPago: "Webpay Plus",
-    items: [
-      { producto: "Quinua Orgánica (3 kg)", cantidad: 3, precioUnitario: 3200, subtotal: 9600 }
-    ],
-    total: 9600
-  }
-];
-
 export default function AdminOrdenes() {
-  const [ordenes] = useState(() => {
-    try {
-      const guardadas = localStorage.getItem('ordenes_registradas');
-      if (guardadas) return JSON.parse(guardadas);
-    } catch (e) {
-      console.error("Error al leer órdenes", e);
-    }
-    localStorage.setItem('ordenes_registradas', JSON.stringify(ordenesPorDefecto));
-    return ordenesPorDefecto;
-  });
-
-  // Estado para el flujo MOSTRAR BOLETA
+  const [ordenes, setOrdenes] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [boletaSeleccionada, setBoletaSeleccionada] = useState(null);
+
+  const cargarOrdenes = async () => {
+    try {
+      setCargando(true);
+      setErrorMsg('');
+      const response = await api.get('/ordenes');
+      setOrdenes(response.data);
+    } catch (error) {
+      console.error('Error al cargar órdenes desde el backend:', error);
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        setErrorMsg('Acceso denegado: Inicia sesión como Administrador para ver las órdenes.');
+      } else {
+        setErrorMsg('No se pudieron cargar las órdenes desde el servidor.');
+      }
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  useEffect(() => {
+    cargarOrdenes();
+  }, []);
+
+  const formatearFecha = (fechaRaw) => {
+    if (!fechaRaw) return 'Sin fecha';
+    return String(fechaRaw).split('T')[0];
+  };
+
+  const obtenerNumeroOrden = (ord) => {
+    return ord.numeroOrden || `ORD-${ord.id}`;
+  };
+
+  const obtenerCliente = (ord) => {
+    return ord.clienteNombre || ord.cliente || ord.usuario?.nombre || 'Cliente';
+  };
+
+  const obtenerCorreo = (ord) => {
+    return ord.clienteCorreo || ord.email || ord.usuario?.correo || 'No informado';
+  };
+
+  const obtenerDireccion = (ord) => {
+    return ord.direccionEnvio || ord.direccion || 'Retiro / Despacho estándar';
+  };
 
   return (
     <div className="d-flex flex-column vh-100 bg-light">
@@ -75,57 +63,85 @@ export default function AdminOrdenes() {
 
         <main className="flex-grow-1 p-4 overflow-auto">
           <div className="card shadow-sm border rounded-0 bg-white p-4">
+
+            {errorMsg && (
+              <div className="alert alert-danger py-2 small mb-3" role="alert">
+                ⚠️ {errorMsg}
+              </div>
+            )}
             
             <div className="d-flex justify-content-between align-items-center mb-4">
               <h1 className="h2 fw-bold text-dark m-0">Órdenes / Boletas</h1>
+              <button
+                type="button"
+                className="btn btn-sm btn-outline-secondary fw-semibold"
+                onClick={cargarOrdenes}
+              >
+                🔄 Actualizar
+              </button>
             </div>
 
-            {/* TABLA DE ÓRDENES */}
-            <div className="table-responsive">
-              <table className="table table-sm table-striped align-middle m-0">
-                <thead>
-                  <tr className="table-light">
-                    <th className="fw-semibold py-2">N° Orden / Boleta</th>
-                    <th className="fw-semibold py-2">Fecha</th>
-                    <th className="fw-semibold py-2">Cliente</th>
-                    <th className="fw-semibold py-2">Estado</th>
-                    <th className="fw-semibold py-2 text-end">Monto Total</th>
-                    <th className="fw-semibold py-2 text-center" style={{ width: '160px' }}>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {ordenes.map((ord) => (
-                    <tr key={ord.id}>
-                      <td className="py-2 text-dark fw-bold small">{ord.id}</td>
-                      <td className="py-2 text-secondary small">{ord.fecha}</td>
-                      <td className="py-2 text-dark small">{ord.cliente}</td>
-                      <td className="py-2 small">
-                        <span className={`badge ${
-                          ord.estado === 'Enviado' ? 'bg-success-subtle text-success' :
-                          ord.estado === 'Pendiente' ? 'bg-warning-subtle text-warning-emphasis' :
-                          'bg-primary-subtle text-primary'
-                        }`}>
-                          {ord.estado}
-                        </span>
-                      </td>
-                      <td className="py-2 text-end fw-bold small">
-                        ${ord.total.toLocaleString('es-CL')} CLP
-                      </td>
-                      <td className="py-2 text-center">
-                        {/* BOTÓN MOSTRAR BOLETA */}
-                        <button
-                          type="button"
-                          className="btn btn-sm btn-outline-success fw-semibold px-2 py-1 small d-inline-flex align-items-center gap-1"
-                          onClick={() => setBoletaSeleccionada(ord)}
-                        >
-                          <span>📄</span> MOSTRAR BOLETA
-                        </button>
-                      </td>
+            {cargando ? (
+              <div className="text-center py-5">
+                <div className="spinner-border text-success" role="status"></div>
+                <p className="text-muted small mt-2">Cargando órdenes desde el backend...</p>
+              </div>
+            ) : (
+              <div className="table-responsive">
+                <table className="table table-sm table-striped align-middle m-0">
+                  <thead>
+                    <tr className="table-light">
+                      <th className="fw-semibold py-2">N° Orden / Boleta</th>
+                      <th className="fw-semibold py-2">Fecha</th>
+                      <th className="fw-semibold py-2">Cliente</th>
+                      <th className="fw-semibold py-2">Estado</th>
+                      <th className="fw-semibold py-2 text-end">Monto Total</th>
+                      <th className="fw-semibold py-2 text-center" style={{ width: '160px' }}>Acciones</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {ordenes.map((ord) => {
+                      const estado = ord.estado || 'Completada';
+                      return (
+                        <tr key={ord.id}>
+                          <td className="py-2 text-dark fw-bold small">{obtenerNumeroOrden(ord)}</td>
+                          <td className="py-2 text-secondary small">{formatearFecha(ord.fecha || ord.fechaCreacion)}</td>
+                          <td className="py-2 text-dark small">{obtenerCliente(ord)}</td>
+                          <td className="py-2 small">
+                            <span className={`badge ${
+                              estado === 'Enviado' || estado === 'Completada' ? 'bg-success-subtle text-success' :
+                              estado === 'Pendiente' ? 'bg-warning-subtle text-warning-emphasis' :
+                              'bg-primary-subtle text-primary'
+                            }`}>
+                              {estado}
+                            </span>
+                          </td>
+                          <td className="py-2 text-end fw-bold small">
+                            ${Number(ord.total || 0).toLocaleString('es-CL')} CLP
+                          </td>
+                          <td className="py-2 text-center">
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-success fw-semibold px-2 py-1 small d-inline-flex align-items-center gap-1"
+                              onClick={() => setBoletaSeleccionada(ord)}
+                            >
+                              <span>📄</span> MOSTRAR BOLETA
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {ordenes.length === 0 && !errorMsg && (
+                      <tr>
+                        <td colSpan="6" className="text-center py-4 text-muted">
+                          Aún no hay órdenes registradas en el servidor.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
           </div>
         </main>
@@ -138,12 +154,11 @@ export default function AdminOrdenes() {
             <div className="modal-content shadow border-0">
               
               <div className="modal-header bg-dark text-white">
-                <h5 className="modal-title fw-bold">BOLETA ELECTRÓNICA #{boletaSeleccionada.id}</h5>
+                <h5 className="modal-title fw-bold">BOLETA ELECTRÓNICA #{obtenerNumeroOrden(boletaSeleccionada)}</h5>
                 <button type="button" className="btn-close btn-close-white" onClick={() => setBoletaSeleccionada(null)}></button>
               </div>
 
               <div className="modal-body p-4">
-                {/* Encabezado Boleta */}
                 <div className="d-flex justify-content-between border-bottom pb-3 mb-3">
                   <div>
                     <h4 className="fw-bold text-success m-0">HUERTO HOGAR S.A.</h4>
@@ -152,23 +167,21 @@ export default function AdminOrdenes() {
                     <small className="text-muted d-block">Santiago, Chile</small>
                   </div>
                   <div className="text-end">
-                    <span className="badge bg-danger fs-6 px-3 py-2 mb-1">R.U.T. CLIENTE: {boletaSeleccionada.rut}</span>
+                    <span className="badge bg-success fs-6 px-3 py-2 mb-1">ORDEN #{boletaSeleccionada.id}</span>
                     <div className="small fw-semibold text-secondary">BOLETA ELECTRÓNICA</div>
-                    <div className="small text-muted">Fecha: {boletaSeleccionada.fecha}</div>
+                    <div className="small text-muted">Fecha: {formatearFecha(boletaSeleccionada.fecha || boletaSeleccionada.fechaCreacion)}</div>
                   </div>
                 </div>
 
-                {/* Datos Cliente */}
                 <div className="bg-light p-3 rounded mb-3 small">
                   <div className="row">
-                    <div className="col-6"><strong>Señor(es):</strong> {boletaSeleccionada.cliente}</div>
-                    <div className="col-6"><strong>Email:</strong> {boletaSeleccionada.email}</div>
-                    <div className="col-6 mt-1"><strong>Dirección:</strong> {boletaSeleccionada.direccion}</div>
-                    <div className="col-6 mt-1"><strong>Medio de Pago:</strong> {boletaSeleccionada.metodoPago}</div>
+                    <div className="col-6"><strong>Señor(es):</strong> {obtenerCliente(boletaSeleccionada)}</div>
+                    <div className="col-6"><strong>Email:</strong> {obtenerCorreo(boletaSeleccionada)}</div>
+                    <div className="col-6 mt-1"><strong>Dirección:</strong> {obtenerDireccion(boletaSeleccionada)}</div>
+                    <div className="col-6 mt-1"><strong>Medio de Pago:</strong> Tarjeta / Webpay</div>
                   </div>
                 </div>
 
-                {/* Detalle Productos */}
                 <table className="table table-bordered table-sm small mb-3">
                   <thead className="table-light">
                     <tr>
@@ -179,31 +192,41 @@ export default function AdminOrdenes() {
                     </tr>
                   </thead>
                   <tbody>
-                    {boletaSeleccionada.items.map((it, i) => (
-                      <tr key={i}>
-                        <td>{it.producto}</td>
-                        <td className="text-center">{it.cantidad}</td>
-                        <td className="text-end">${it.precioUnitario.toLocaleString('es-CL')}</td>
-                        <td className="text-end">${it.subtotal.toLocaleString('es-CL')}</td>
+                    {(boletaSeleccionada.items || []).map((it, i) => {
+                      const nombreProd = it.nombre || it.producto?.nombre || it.producto || `Producto #${it.productoId || i + 1}`;
+                      const cant = Number(it.cantidad || 1);
+                      const pUnit = Number(it.precioUnitario || it.precio || 0);
+                      const sub = Number(it.subtotal || cant * pUnit);
+                      return (
+                        <tr key={i}>
+                          <td>{nombreProd}</td>
+                          <td className="text-center">{cant}</td>
+                          <td className="text-end">${pUnit.toLocaleString('es-CL')}</td>
+                          <td className="text-end">${sub.toLocaleString('es-CL')}</td>
+                        </tr>
+                      );
+                    })}
+                    {(!boletaSeleccionada.items || boletaSeleccionada.items.length === 0) && (
+                      <tr>
+                        <td colSpan="4" className="text-center text-muted">Detalle de ítems no disponible para esta orden.</td>
                       </tr>
-                    ))}
+                    )}
                   </tbody>
                 </table>
 
-                {/* Totales Netos y con IVA */}
                 <div className="d-flex justify-content-end">
                   <div className="w-50">
                     <div className="d-flex justify-content-between border-bottom py-1 small">
                       <span>Monto Neto:</span>
-                      <span>${Math.round(boletaSeleccionada.total / 1.19).toLocaleString('es-CL')} CLP</span>
+                      <span>${Math.round(Number(boletaSeleccionada.total || 0) / 1.19).toLocaleString('es-CL')} CLP</span>
                     </div>
                     <div className="d-flex justify-content-between border-bottom py-1 small">
                       <span>I.V.A. (19%):</span>
-                      <span>${(boletaSeleccionada.total - Math.round(boletaSeleccionada.total / 1.19)).toLocaleString('es-CL')} CLP</span>
+                      <span>${(Number(boletaSeleccionada.total || 0) - Math.round(Number(boletaSeleccionada.total || 0) / 1.19)).toLocaleString('es-CL')} CLP</span>
                     </div>
                     <div className="d-flex justify-content-between py-2 h5 fw-bold text-dark">
                       <span>TOTAL:</span>
-                      <span>${boletaSeleccionada.total.toLocaleString('es-CL')} CLP</span>
+                      <span>${Number(boletaSeleccionada.total || 0).toLocaleString('es-CL')} CLP</span>
                     </div>
                   </div>
                 </div>

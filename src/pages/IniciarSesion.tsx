@@ -2,8 +2,8 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import api from '../api/axiosConfig';
 
-// Tipado estricto de los roles permitidos
 export type RolUsuario = 'usuario' | 'admin';
 
 interface IniciarSesionProps {
@@ -15,33 +15,55 @@ export const IniciarSesion: React.FC<IniciarSesionProps> = ({ onLoginSuccess }) 
   const [password, setPassword] = useState<string>('');
   const [rol, setRol] = useState<RolUsuario>('usuario');
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [cargando, setCargando] = useState<boolean>(false);
   const navigate = useNavigate();
 
-  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMsg('');
+    setCargando(true);
 
-    // 1. Si intenta ingresar como Administrador, validamos credenciales de Admin
-    if (rol === 'admin') {
-      const esCorreoAdmin = email.toLowerCase() === 'admin@huertohogar.cl';
-      const esClaveCorrecta = password === 'admin123'; // Cambia o elimina según la lógica de tu backend/contexto
+    try {
+      const response = await api.post('/auth/login', {
+        correo: email.trim(),
+        password,
+      });
 
-      if (!esCorreoAdmin || !esClaveCorrecta) {
-        setErrorMsg('Acceso denegado: Este correo o contraseña no corresponde a una cuenta Administradora.');
+      const { token, usuario } = response.data;
+      const rolBackend = (usuario?.rol || '').toUpperCase();
+      const esAdminReal = rolBackend === 'ADMIN';
+
+      // Validar que el rol seleccionado coincida con los permisos reales del usuario
+      if (rol === 'admin' && !esAdminReal) {
+        setErrorMsg('Acceso denegado: Esta cuenta no tiene permisos de Administrador.');
+        setCargando(false);
         return;
       }
-    }
 
-    // 2. Si la validación pasa o es usuario estándar:
-    if (onLoginSuccess) {
-      onLoginSuccess(email, rol);
-    }
+      // Guardar sesión JWT en localStorage y notificar al Navbar
+      localStorage.setItem('token', token);
+      localStorage.setItem('usuario', JSON.stringify(usuario));
+      window.dispatchEvent(new Event('sesionActualizada'));
 
-    // 3. Redirección según rol
-    if (rol === 'admin') {
-      navigate('/admin');
-    } else {
-      navigate('/');
+      const rolMapeado: RolUsuario = esAdminReal ? 'admin' : 'usuario';
+      if (onLoginSuccess) {
+        onLoginSuccess(usuario.correo || email, rolMapeado);
+      }
+
+      // Redirección según rol
+      if (rol === 'admin' && esAdminReal) {
+        navigate('/admin');
+      } else {
+        navigate('/perfil');
+      }
+    } catch (error: any) {
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        setErrorMsg('Correo o contraseña incorrectos.');
+      } else {
+        setErrorMsg('Error al conectar con el servidor. Verifica que el backend esté encendido.');
+      }
+    } finally {
+      setCargando(false);
     }
   };
 
@@ -89,7 +111,6 @@ export const IniciarSesion: React.FC<IniciarSesionProps> = ({ onLoginSuccess }) 
             </button>
           </div>
 
-          {/* Mensaje de error cuando no es un Admin válido */}
           {errorMsg && (
             <div className="alert alert-danger py-2 text-center small fw-bold mb-3" role="alert">
               {errorMsg}
@@ -128,6 +149,7 @@ export const IniciarSesion: React.FC<IniciarSesionProps> = ({ onLoginSuccess }) 
 
             <button
               type="submit"
+              disabled={cargando}
               style={{
                 width: '100%',
                 padding: '10px',
@@ -135,11 +157,12 @@ export const IniciarSesion: React.FC<IniciarSesionProps> = ({ onLoginSuccess }) 
                 color: '#fff',
                 border: 'none',
                 borderRadius: '4px',
-                cursor: 'pointer',
-                fontWeight: 'bold'
+                cursor: cargando ? 'not-allowed' : 'pointer',
+                fontWeight: 'bold',
+                opacity: cargando ? 0.7 : 1
               }}
             >
-              Entrar como {rol === 'usuario' ? 'Usuario' : 'Administrador'}
+              {cargando ? 'Verificando...' : `Entrar como ${rol === 'usuario' ? 'Usuario' : 'Administrador'}`}
             </button>
           </form>
         </div>

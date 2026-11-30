@@ -1,34 +1,62 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminSidebar from '../components/AdminSidebar';
+import api from '../api/axiosConfig';
 import '../css/admin.css';
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
 
-  const [cantUsuarios, setCantUsuarios] = useState(890);
-  const [cantCategorias, setCantCategorias] = useState(400);
+  const [metricas, setMetricas] = useState({
+    totalOrdenes: 0,
+    totalVentas: 0,
+    totalProductos: 0,
+    stockTotal: 0,
+    totalUsuarios: 0
+  });
+  const [cargando, setCargando] = useState(true);
 
   useEffect(() => {
-    const usuariosGuardados = localStorage.getItem('usuarios_registrados');
-    if (usuariosGuardados) {
+    const cargarMetricas = async () => {
       try {
-        const parsed = JSON.parse(usuariosGuardados);
-        setCantUsuarios(parsed.length);
-      } catch (e) {
-        console.error("Error al leer usuarios", e);
-      }
-    }
+        setCargando(true);
+        const [resOrdenes, resProductos, resUsuarios] = await Promise.allSettled([
+          api.get('/ordenes'),
+          api.get('/productos'),
+          api.get('/usuarios')
+        ]);
 
-    const categoriasGuardadas = localStorage.getItem('categorias_registradas');
-    if (categoriasGuardadas) {
-      try {
-        const parsed = JSON.parse(categoriasGuardadas);
-        setCantCategorias(parsed.length);
-      } catch (e) {
-        console.error("Error al leer categorías", e);
+        const ordenes =
+          resOrdenes.status === 'fulfilled' && Array.isArray(resOrdenes.value.data)
+            ? resOrdenes.value.data
+            : [];
+        const productos =
+          resProductos.status === 'fulfilled' && Array.isArray(resProductos.value.data)
+            ? resProductos.value.data
+            : [];
+        const usuarios =
+          resUsuarios.status === 'fulfilled' && Array.isArray(resUsuarios.value.data)
+            ? resUsuarios.value.data
+            : [];
+
+        const totalVentas = ordenes.reduce((acc, o) => acc + Number(o.total || 0), 0);
+        const stockTotal = productos.reduce((acc, p) => acc + Number(p.stock || 0), 0);
+
+        setMetricas({
+          totalOrdenes: ordenes.length,
+          totalVentas,
+          totalProductos: productos.length,
+          stockTotal,
+          totalUsuarios: usuarios.length
+        });
+      } catch (error) {
+        console.error('Error al cargar métricas del dashboard:', error);
+      } finally {
+        setCargando(false);
       }
-    }
+    };
+
+    cargarMetricas();
   }, []);
 
   const accesosDirectos = [
@@ -94,22 +122,26 @@ export default function AdminDashboard() {
         <main className="flex-grow-1 p-4 overflow-auto">
           <div className="mb-4">
             <h1 className="h2 fw-bold text-dark mb-1">Dashboard</h1>
-            <p className="text-secondary small m-0">Resumen de las actividades diarias</p>
+            <p className="text-secondary small m-0">Resumen de las actividades sincronizado con el servidor</p>
           </div>
 
-          {/* Tarjetas superiores de resumen */}
+          {/* Tarjetas superiores de resumen con datos reales del backend */}
           <div className="row g-3 mb-4">
             <div className="col-12 col-md-4">
               <div 
-                className="card text-white p-3 rounded-3 shadow-sm border-0 cursor-pointer"
+                className="card text-white p-3 rounded-3 shadow-sm border-0"
                 style={{ backgroundColor: '#0d6efd', cursor: 'pointer' }}
-                onClick={() => navigate('/admin/usuarios')}
+                onClick={() => navigate('/admin/ordenes')}
               >
                 <div className="d-flex justify-content-between align-items-start">
                   <div>
                     <span className="small text-uppercase fw-bold text-white-50">COMPRAS</span>
-                    <h2 className="display-6 fw-bold my-1">1,234</h2>
-                    <span className="small">Probabilidad de aumento: <strong>20%</strong></span>
+                    <h2 className="display-6 fw-bold my-1">
+                      {cargando ? '...' : metricas.totalOrdenes}
+                    </h2>
+                    <span className="small">
+                      Ingresos totales: <strong>${metricas.totalVentas.toLocaleString('es-CL')}</strong>
+                    </span>
                   </div>
                   <div className="fs-1 opacity-50">🛒</div>
                 </div>
@@ -118,15 +150,19 @@ export default function AdminDashboard() {
 
             <div className="col-12 col-md-4">
               <div 
-                className="card text-white p-3 rounded-3 shadow-sm border-0 cursor-pointer"
+                className="card text-white p-3 rounded-3 shadow-sm border-0"
                 style={{ backgroundColor: '#198754', cursor: 'pointer' }}
-                onClick={() => navigate('/admin/categorias')}
+                onClick={() => navigate('/admin/productos')}
               >
                 <div className="d-flex justify-content-between align-items-start">
                   <div>
                     <span className="small text-uppercase fw-bold text-white-50">PRODUCTOS</span>
-                    <h2 className="display-6 fw-bold my-1">{cantCategorias}</h2>
-                    <span className="small">Inventario actual: <strong>500</strong></span>
+                    <h2 className="display-6 fw-bold my-1">
+                      {cargando ? '...' : metricas.totalProductos}
+                    </h2>
+                    <span className="small">
+                      Stock en inventario: <strong>{metricas.stockTotal} un.</strong>
+                    </span>
                   </div>
                   <div className="fs-1 opacity-50">📦</div>
                 </div>
@@ -135,15 +171,19 @@ export default function AdminDashboard() {
 
             <div className="col-12 col-md-4">
               <div 
-                className="card text-white p-3 rounded-3 shadow-sm border-0 cursor-pointer"
+                className="card text-white p-3 rounded-3 shadow-sm border-0"
                 style={{ backgroundColor: '#ffc107', cursor: 'pointer' }}
                 onClick={() => navigate('/admin/usuarios')}
               >
                 <div className="d-flex justify-content-between align-items-start">
                   <div>
                     <span className="small text-uppercase fw-bold text-dark-50">USUARIOS</span>
-                    <h2 className="display-6 fw-bold my-1 text-dark">{cantUsuarios}</h2>
-                    <span className="small text-dark">Nuevos usuarios este mes: <strong>120</strong></span>
+                    <h2 className="display-6 fw-bold my-1 text-dark">
+                      {cargando ? '...' : metricas.totalUsuarios}
+                    </h2>
+                    <span className="small text-dark">
+                      Cuentas registradas en BD
+                    </span>
                   </div>
                   <div className="fs-1 opacity-50">👥</div>
                 </div>
@@ -156,7 +196,7 @@ export default function AdminDashboard() {
             {accesosDirectos.map((item, index) => (
               <div className="col-12 col-sm-6 col-md-3" key={index}>
                 <div 
-                  className="card h-100 p-3 text-center border shadow-sm rounded-3 bg-white cursor-pointer"
+                  className="card h-100 p-3 text-center border shadow-sm rounded-3 bg-white"
                   onClick={() => navigate(item.ruta)}
                   style={{ cursor: 'pointer' }}
                 >

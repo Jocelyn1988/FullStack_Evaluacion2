@@ -1,9 +1,19 @@
 import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import { datosChile } from '../data/chile';
-import '../css/login.css';
+import api from '../api/axiosConfig';
+
+const regionesYComunas = {
+  'Región Metropolitana de Santiago': ['Santiago', 'Providencia', 'Las Condes', 'Maipú', 'La Florida', 'Puente Alto', 'Ñuñoa', 'San Bernardo', 'La Pintana'],
+  'Región de Valparaíso': ['Valparaíso', 'Viña del Mar', 'Quilpué', 'Villa Alemana', 'San Antonio', 'Quillota'],
+  'Región del Biobío': ['Concepción', 'Talcahuano', 'Los Ángeles', 'Chiguayante', 'Coronel', 'San Pedro de la Paz'],
+  'Región de La Araucanía': ['Temuco', 'Padre Las Casas', 'Villarrica', 'Pucón', 'Angol', 'Teodoro Schmidt'],
+  'Región de Los Lagos': ['Puerto Montt', 'Osorno', 'Castro', 'Ancud', 'Puerto Varas', 'Quellón', 'Quemchi'],
+  'Región del Maule': ['Talca', 'Curicó', 'Linares', 'Constitución', 'Cauquenes'],
+  'Región de Coquimbo': ['La Serena', 'Coquimbo', 'Ovalle', 'Illapel'],
+  'Región de Antofagasta': ['Antofagasta', 'Calama', 'Tocopilla', 'Mejillones']
+};
 
 export default function RegistrarUsuario() {
   const navigate = useNavigate();
@@ -11,275 +21,257 @@ export default function RegistrarUsuario() {
   const [formData, setFormData] = useState({
     nombre: '',
     correo: '',
-    confirmar_correo: '',
-    contrasena: '',
-    confirmar_contrasena: '',
+    confirmarCorreo: '',
+    password: '',
+    confirmarPassword: '',
     telefono: '',
     region: '',
     comuna: ''
   });
 
-  const [comunasDisponibles, setComunasDisponibles] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
+  const [exitoMsg, setExitoMsg] = useState('');
+  const [cargando, setCargando] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
-    setFormData((prev) => ({
-      ...prev,
-      [name]: value
-    }));
-
     if (name === 'region') {
-      const comunas = datosChile[value] || [];
-      setComunasDisponibles(comunas);
-      setFormData((prev) => ({
-        ...prev,
-        region: value,
-        comuna: ''
-      }));
+      setFormData({ ...formData, region: value, comuna: '' });
+    } else {
+      setFormData({ ...formData, [name]: value });
     }
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+    setExitoMsg('');
 
-    const nombre = formData.nombre.trim();
-    const correo = formData.correo.trim();
-    const confirmarCorreo = formData.confirmar_correo.trim();
-    const contrasena = formData.contrasena;
-    const confirmarContrasena = formData.confirmar_contrasena;
-    const telefono = formData.telefono.trim();
-    const { region, comuna } = formData;
-
-    // Validación 1: Coincidencia de correos
-    if (correo !== confirmarCorreo) {
-      setErrorMsg('Error: Los correos electrónicos no coinciden.');
+    if (!formData.nombre.trim()) {
+      setErrorMsg('Por favor ingresa tu nombre completo.');
       return;
     }
 
-    // Validación 2: Coincidencia de contraseñas
-    if (contrasena !== confirmarContrasena) {
-      setErrorMsg('Error: Las contraseñas no coinciden.');
+    if (formData.correo.trim().toLowerCase() !== formData.confirmarCorreo.trim().toLowerCase()) {
+      setErrorMsg('Los correos electrónicos no coinciden.');
       return;
     }
 
-    // Validación 3: Largo mínimo de contraseña (6 caracteres)
-    if (contrasena.length < 6) {
-      setErrorMsg('Error: La contraseña debe tener al menos 6 caracteres.');
+    if (formData.password.length < 6) {
+      setErrorMsg('La contraseña debe tener al menos 6 caracteres.');
       return;
     }
 
-    // Validación 4: Formato de teléfono chileno (+56 9 XXXX XXXX o 9XXXXXXXX)
-    const regexTelefono = /^(\+?56)?(\s?)(9\d{8})$/;
-    if (!regexTelefono.test(telefono.replace(/\s+/g, ''))) {
-      setErrorMsg('Error: Ingrese un número de teléfono chileno válido (Ej: +56 9 1234 5678 o 912345678).');
+    if (formData.password !== formData.confirmarPassword) {
+      setErrorMsg('Las contraseñas no coinciden.');
       return;
     }
 
-    // Validación 5: Selección de Región y Comuna
-    if (!region || !comuna) {
-      setErrorMsg('Error: Debes seleccionar una región y una comuna.');
+    if (!formData.region || !formData.comuna) {
+      setErrorMsg('Por favor selecciona tu región y comuna.');
       return;
     }
 
-    // Guardado en localStorage para actualizar la tabla de AdminUsuarios
-    const usuariosGuardados = JSON.parse(localStorage.getItem('usuarios_registrados') || '[]');
-    const fechaHoy = new Date().toISOString().split('T')[0];
-    const nuevoId = Date.now();
-    const nuevoNumeroOrden = `SO${1000 + usuariosGuardados.length + 1}`;
+    setCargando(true);
+    try {
+      const partesNombre = formData.nombre.trim().split(' ');
+      const nombrePila = partesNombre[0] || '';
+      const apellidos = partesNombre.slice(1).join(' ') || '';
 
-    const nuevoRegistro = {
-      id: nuevoId,
-      date: fechaHoy,
-      order: nuevoNumeroOrden,
-      customer: nombre,
-      email: correo,
-      region: region,
-      comuna: comuna,
-      telefono: telefono,
-      status: "Pendiente",
-      amount: "$0"
-    };
+      const payload = {
+        nombre: nombrePila,
+        apellidos: apellidos,
+        correo: formData.correo.trim().toLowerCase(),
+        password: formData.password,
+        region: formData.region,
+        comuna: formData.comuna,
+        direccion: `${formData.comuna}, ${formData.region}`,
+        rol: 'CLIENTE'
+      };
 
-    usuariosGuardados.unshift(nuevoRegistro);
-    localStorage.setItem('usuarios_registrados', JSON.stringify(usuariosGuardados));
+      await api.post('/auth/register', payload);
 
-    alert('¡Usuario registrado con éxito!');
-    navigate('/admin/usuarios');
+      setExitoMsg('¡Usuario registrado exitosamente! Redirigiendo al inicio de sesión...');
+      setTimeout(() => {
+        navigate('/iniciar_sesion');
+      }, 1500);
+    } catch (error) {
+      console.error('Error al registrar usuario:', error);
+      if (error.response) {
+        const mensajeBackend =
+          typeof error.response.data === 'string'
+            ? error.response.data
+            : error.response.data?.message || 'No se pudo completar el registro.';
+        setErrorMsg(mensajeBackend);
+      } else {
+        setErrorMsg('Error al conectar con el servidor. Verifica que el backend esté encendido en el puerto 8080.');
+      }
+    } finally {
+      setCargando(false);
+    }
   };
+
+  const comunasDisponibles = formData.region ? regionesYComunas[formData.region] || [] : [];
 
   return (
     <>
       <Navbar />
 
-      <main className="container my-5 py-4 d-flex justify-content-center align-items-center">
-        <div className="card shadow-sm border-0 p-4 p-md-5 rounded-3 bg-white tarjeta-auth-registro" style={{ width: '100%', maxWidth: '600px' }}>
-          
-          <h2 className="h4 fw-bold text-center mb-4 titulo-auth-verde">NUEVO USUARIO</h2>
+      <main className="container my-5 pagina-interior">
+        <div className="row justify-content-center">
+          <div className="col-12 col-md-8 col-lg-6">
+            <div className="card shadow-sm border-0 p-4 p-md-5 bg-white rounded-3">
+              <h1 className="h3 fw-bold text-center mb-4">NUEVO USUARIO</h1>
 
-          {errorMsg && (
-            <div className="alert alert-danger py-2 small mb-4" role="alert">
-              {errorMsg}
+              {errorMsg && (
+                <div className="alert alert-danger py-2 small" role="alert">
+                  {errorMsg}
+                </div>
+              )}
+
+              {exitoMsg && (
+                <div className="alert alert-success py-2 small" role="alert">
+                  {exitoMsg}
+                </div>
+              )}
+
+              <form onSubmit={handleSubmit}>
+                <div className="mb-3">
+                  <label className="form-label small fw-semibold">Nombre completo</label>
+                  <input
+                    type="text"
+                    name="nombre"
+                    className="form-control"
+                    placeholder="Ej: Juan Opazo"
+                    value={formData.nombre}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
+                <div className="row g-3 mb-3">
+                  <div className="col-12 col-md-6">
+                    <label className="form-label small fw-semibold">Correo electrónico</label>
+                    <input
+                      type="email"
+                      name="correo"
+                      className="form-control"
+                      placeholder="usuario@huertohogar.cl"
+                      value={formData.correo}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+                  <div className="col-12 col-md-6">
+                    <label className="form-label small fw-semibold">Confirme correo electrónico</label>
+                    <input
+                      type="email"
+                      name="confirmarCorreo"
+                      className="form-control"
+                      placeholder="usuario@huertohogar.cl"
+                      value={formData.confirmarCorreo}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="row g-3 mb-3">
+                  <div className="col-12 col-md-6">
+                    <label className="form-label small fw-semibold">Ingrese la contraseña</label>
+                    <input
+                      type="password"
+                      name="password"
+                      className="form-control"
+                      placeholder="••••••"
+                      value={formData.password}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+                  <div className="col-12 col-md-6">
+                    <label className="form-label small fw-semibold">Confirme la contraseña</label>
+                    <input
+                      type="password"
+                      name="confirmarPassword"
+                      className="form-control"
+                      placeholder="••••••"
+                      value={formData.confirmarPassword}
+                      onChange={handleChange}
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div className="mb-3">
+                  <label className="form-label small fw-semibold">Teléfono</label>
+                  <input
+                    type="tel"
+                    name="telefono"
+                    className="form-control"
+                    placeholder="+56 9 1234 5678"
+                    value={formData.telefono}
+                    onChange={handleChange}
+                  />
+                </div>
+
+                <div className="row g-3 mb-4">
+                  <div className="col-12 col-md-6">
+                    <label className="form-label small fw-semibold">Selecciona la región</label>
+                    <select
+                      name="region"
+                      className="form-select"
+                      value={formData.region}
+                      onChange={handleChange}
+                      required
+                    >
+                      <option value="">-- Seleccionar --</option>
+                      {Object.keys(regionesYComunas).map((reg) => (
+                        <option key={reg} value={reg}>
+                          {reg}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-12 col-md-6">
+                    <label className="form-label small fw-semibold">Selecciona la comuna</label>
+                    <select
+                      name="comuna"
+                      className="form-select"
+                      value={formData.comuna}
+                      onChange={handleChange}
+                      disabled={!formData.region}
+                      required
+                    >
+                      <option value="">-- Seleccionar --</option>
+                      {comunasDisponibles.map((com) => (
+                        <option key={com} value={com}>
+                          {com}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="row g-3">
+                  <div className="col-6">
+                    <Link to="/" className="btn btn-outline-secondary w-100 fw-semibold">
+                      Volver
+                    </Link>
+                  </div>
+                  <div className="col-6">
+                    <button
+                      type="submit"
+                      disabled={cargando}
+                      className="btn btn-success w-100 fw-bold text-uppercase"
+                    >
+                      {cargando ? 'Registrando...' : 'REGISTRAR'}
+                    </button>
+                  </div>
+                </div>
+              </form>
             </div>
-          )}
-
-          <form onSubmit={handleSubmit}>
-            <div className="mb-3">
-              <label htmlFor="nombre" className="form-label fw-semibold text-secondary small">
-                Nombre completo
-              </label>
-              <input
-                type="text"
-                className="form-control"
-                id="nombre"
-                name="nombre"
-                value={formData.nombre}
-                onChange={handleChange}
-                placeholder="Ingresa tu nombre"
-                required
-              />
-            </div>
-
-            <div className="row g-3 mb-3">
-              <div className="col-12 col-md-6">
-                <label htmlFor="correo" className="form-label fw-semibold text-secondary small">
-                  Correo electrónico
-                </label>
-                <input
-                  type="email"
-                  className="form-control"
-                  id="correo"
-                  name="correo"
-                  value={formData.correo}
-                  onChange={handleChange}
-                  placeholder="ejemplo@correo.com"
-                  required
-                />
-              </div>
-              <div className="col-12 col-md-6">
-                <label htmlFor="confirmar_correo" className="form-label fw-semibold text-secondary small">
-                  Confirme correo electrónico
-                </label>
-                <input
-                  type="email"
-                  className="form-control"
-                  id="confirmar_correo"
-                  name="confirmar_correo"
-                  value={formData.confirmar_correo}
-                  onChange={handleChange}
-                  placeholder="ejemplo@correo.com"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="row g-3 mb-3">
-              <div className="col-12 col-md-6">
-                <label htmlFor="contrasena" className="form-label fw-semibold text-secondary small">
-                  Ingrese la contraseña
-                </label>
-                <input
-                  type="password"
-                  className="form-control"
-                  id="contrasena"
-                  name="contrasena"
-                  value={formData.contrasena}
-                  onChange={handleChange}
-                  placeholder="Crea una contraseña"
-                  required
-                />
-              </div>
-              <div className="col-12 col-md-6">
-                <label htmlFor="confirmar_contrasena" className="form-label fw-semibold text-secondary small">
-                  Confirme la contraseña
-                </label>
-                <input
-                  type="password"
-                  className="form-control"
-                  id="confirmar_contrasena"
-                  name="confirmar_contrasena"
-                  value={formData.confirmar_contrasena}
-                  onChange={handleChange}
-                  placeholder="Repite la contraseña"
-                  required
-                />
-              </div>
-            </div>
-
-            <div className="mb-3">
-              <label htmlFor="telefono" className="form-label fw-semibold text-secondary small">
-                Teléfono
-              </label>
-              <input
-                type="tel"
-                className="form-control"
-                id="telefono"
-                name="telefono"
-                value={formData.telefono}
-                onChange={handleChange}
-                placeholder="+56 9 1234 5678"
-                required
-              />
-            </div>
-
-            <div className="row g-3 mb-4">
-              <div className="col-12 col-md-6">
-                <label htmlFor="region" className="form-label fw-semibold text-secondary small">
-                  Selecciona la región
-                </label>
-                <select
-                  className="form-select"
-                  id="region"
-                  name="region"
-                  value={formData.region}
-                  onChange={handleChange}
-                  required
-                >
-                  <option value="">Selecciona una región</option>
-                  {Object.keys(datosChile).map((reg) => (
-                    <option key={reg} value={reg}>{reg}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="col-12 col-md-6">
-                <label htmlFor="comuna" className="form-label fw-semibold text-secondary small">
-                  Selecciona la comuna
-                </label>
-                <select
-                  className="form-select"
-                  id="comuna"
-                  name="comuna"
-                  value={formData.comuna}
-                  onChange={handleChange}
-                  disabled={!formData.region}
-                  required
-                >
-                  <option value="">
-                    {formData.region ? 'Selecciona una comuna' : 'Primero selecciona una región'}
-                  </option>
-                  {comunasDisponibles.map((com) => (
-                    <option key={com} value={com}>{com}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="d-flex gap-3">
-              <button
-                type="button"
-                className="btn btn-outline-secondary w-50 fw-semibold"
-                onClick={() => navigate('/admin/usuarios')}
-              >
-                Volver
-              </button>
-              <button type="submit" className="btn btn-success w-50 fw-bold shadow-sm">
-                REGISTRAR
-              </button>
-            </div>
-          </form>
-
+          </div>
         </div>
       </main>
 

@@ -1,75 +1,37 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import api from '../api/axiosConfig';
 import '../css/home.css';
 
-const productos = [
-  {
-    id: 1,
-    nombre: "Manzanas Fuji",
-    descripcion: "Manzanas Fuji crujientes y dulces, cultivadas en el Valle del Maule. Perfectas para meriendas saludables o postres.",
-    precio: "$1.200 CLP / kg",
-    imagen: "/imagenes/Manzanas Fuji.jpg"
-  },
-  {
-    id: 2,
-    nombre: "Naranjas Valencia",
-    descripcion: "Jugosas y ricas en vitamina C, ideales para zumos frescos y refrescantes.",
-    precio: "$1.000 CLP / kg",
-    imagen: "/imagenes/Naranjas Valencia.jpg"
-  },
-  {
-    id: 3,
-    nombre: "Plátanos Cavendish",
-    descripcion: "Plátanos maduros y dulces, perfectos para el desayuno o como snack energético rico en potasio.",
-    precio: "$800 CLP / kg",
-    imagen: "/imagenes/Platanos.jpg"
-  },
-  {
-    id: 4,
-    nombre: "Zanahorias Orgánicas",
-    descripcion: "Zanahorias crujientes cultivadas sin pesticidas en la Región de O'Higgins. Excelente fuente de vitamina A.",
-    precio: "$900 CLP / kg",
-    imagen: "/imagenes/Zanahoria.jpg"
-  },
-  {
-    id: 5,
-    nombre: "Espinacas",
-    descripcion: "Espinacas frescas y nutritivas, perfectas para ensaladas y batidos verdes.",
-    precio: "$700 CLP / kg",
-    imagen: "/imagenes/Espinacas.jpg"
-  },
-  {
-    id: 6,
-    nombre: "Pimentones Tricolores",
-    descripcion: "Pimientos rojos, amarillos y verdes, ideales para salteados. Ricos en antioxidantes.",
-    precio: "$1.500 CLP / kg",
-    imagen: "/imagenes/Pimientos.jpg"
-  },
-  {
-    id: 7,
-    nombre: "Miel Orgánica",
-    descripcion: "Miel pura y orgánica producida por apicultores locales. Perfecta para endulzar de manera natural.",
-    precio: "$5.000 CLP / kg",
-    imagen: "/imagenes/miel.jpg"
-  },
-  {
-    id: 8,
-    nombre: "Quinoa Orgánica",
-    descripcion: "Quinoa premium 100% natural, libre de gluten y excelente fuente de proteína vegetal.",
-    precio: "$3.200 CLP / kg",
-    imagen: "/imagenes/Quinua.jpg"
-  },
-  {
-    id: 9,
-    nombre: "Leche Fresca",
-    descripcion: "Lácteo pasteurizado que conserva intacto su auténtico sabor a campo, vitaminas y calcio.",
-    precio: "$1.200 CLP / litro",
-    imagen: "/imagenes/Leche.jpg"
-  }
-];
-
 export default function Home() {
+  const [productos, setProductos] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState('');
+
+  useEffect(() => {
+    const cargarProductos = async () => {
+      try {
+        setCargando(true);
+        const response = await api.get('/productos');
+        setProductos(Array.isArray(response.data) ? response.data : []);
+        setErrorCarga('');
+      } catch (error) {
+        console.error('Error al cargar productos en Home:', error);
+        setErrorCarga('No se pudieron cargar los productos destacados desde el servidor.');
+      } finally {
+        setCargando(false);
+      }
+    };
+
+    cargarProductos();
+  }, []);
+
+  const formatearPrecio = (valor) => {
+    return `$${Number(valor || 0).toLocaleString('es-CL')} CLP`;
+  };
+
   return (
     <>
       <Navbar />
@@ -83,9 +45,9 @@ export default function Home() {
               <p className="lead fs-6 text-muted mb-4">
                 Nuestra tienda ofrece los mejores productos orgánicos y frescos directamente para tu hogar. ¡Descubre nuestras ofertas especiales descargando nuestro catálogo o visitando la tienda ahora mismo!
               </p>
-              <a href="/productos" className="btn btn-success px-4 py-2 fw-semibold">
+              <Link to="/productos" className="btn btn-success px-4 py-2 fw-semibold">
                 📥 Ver productos
-              </a>
+              </Link>
             </div>
             <div className="col-12 col-md-6 text-center">
               <img src="/imagenes/logo.jpg" alt="Logo Huerto Hogar" className="img-fluid rounded-3 hero-img" />
@@ -117,31 +79,47 @@ export default function Home() {
           </div>
         </section>
 
-        {/* Grilla de Productos */}
-        <section className="row g-4 mb-5">
-          {productos.map((prod) => (
-            <div key={prod.id} className="col-12 col-md-6 col-lg-4">
-              <article className="card h-100 shadow-sm border-0 tarjeta-producto">
-                <a href="/detalle_producto">
-                  <img 
-                    src={prod.imagen} 
-                    alt={prod.nombre} 
-                    className="card-img-top img-producto-card" 
-                  />
-                </a>
-                <div className="card-body d-flex flex-column">
-                  <a href="/detalle_producto" className="text-decoration-none">
-                    <h5 className="card-title text-center titulo-producto">{prod.nombre}</h5>
-                  </a>
-                  <p className="card-text small text-muted flex-grow-1">{prod.descripcion}</p>
-                  <div className="mt-3 text-end">
-                    <span className="fw-bold text-success fs-5">{prod.precio}</span>
-                  </div>
-                </div>
-              </article>
+        {/* Grilla de Productos desde Backend */}
+        {errorCarga && (
+          <div className="alert alert-danger text-center" role="alert">
+            {errorCarga}
+          </div>
+        )}
+
+        {cargando ? (
+          <div className="text-center py-5">
+            <div className="spinner-border text-success" role="status">
+              <span className="visually-hidden">Cargando...</span>
             </div>
-          ))}
-        </section>
+            <p className="text-muted mt-2">Cargando productos desde el servidor...</p>
+          </div>
+        ) : (
+          <section className="row g-4 mb-5">
+            {productos.map((prod) => (
+              <div key={prod.id} className="col-12 col-md-6 col-lg-4">
+                <article className="card h-100 shadow-sm border-0 tarjeta-producto">
+                  <Link to={`/detalle_producto?id=${prod.id}`}>
+                    <img 
+                      src={prod.imagen} 
+                      alt={prod.nombre} 
+                      className="card-img-top img-producto-card"
+                      onError={(e) => { e.target.src = 'https://via.placeholder.com/300'; }}
+                    />
+                  </Link>
+                  <div className="card-body d-flex flex-column">
+                    <Link to={`/detalle_producto?id=${prod.id}`} className="text-decoration-none">
+                      <h5 className="card-title text-center titulo-producto">{prod.nombre}</h5>
+                    </Link>
+                    <p className="card-text small text-muted flex-grow-1">{prod.descripcion}</p>
+                    <div className="mt-3 text-end">
+                      <span className="fw-bold text-success fs-5">{formatearPrecio(prod.precio)}</span>
+                    </div>
+                  </div>
+                </article>
+              </div>
+            ))}
+          </section>
+        )}
       </main>
 
       <Footer />

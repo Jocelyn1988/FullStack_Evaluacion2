@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
+import api from '../api/axiosConfig';
 
 export default function Checkout() {
   const navigate = useNavigate();
@@ -17,16 +18,17 @@ export default function Checkout() {
     mesExpiracion: '',
     anioExpiracion: '',
     cvv: '',
+    direccionEnvio: '',
     simularFallo: false
   });
 
   const [errorMsg, setErrorMsg] = useState('');
+  const [procesando, setProcesando] = useState(false);
 
   const subtotal = items.reduce((acc, item) => acc + item.precio * item.cantidad, 0);
   const costoEnvio = items.length > 0 ? 3000 : 0;
   const total = subtotal + costoEnvio;
 
-  // Manejo con filtros estrictos de entrada
   const handleChange = (e) => {
     const { name, value, type, checked } = e.target;
     setErrorMsg('');
@@ -36,14 +38,12 @@ export default function Checkout() {
       return;
     }
 
-    // 1. Solo texto (letras, espacios y tildes)
     if (name === 'nombreTitular') {
       const soloTexto = value.replace(/[^a-zA-ZáéíóúÁÉÍÓÚñÑ\s]/g, '');
       setFormData((prev) => ({ ...prev, [name]: soloTexto }));
       return;
     }
 
-    // 2. Número de tarjeta: solo dígitos, máx 16, formateado con espacios cada 4 dígitos
     if (name === 'numeroTarjeta') {
       const soloDigitos = value.replace(/\D/g, '').slice(0, 16);
       const formateado = soloDigitos.replace(/(\d{4})(?=\d)/g, '$1 ');
@@ -51,7 +51,6 @@ export default function Checkout() {
       return;
     }
 
-    // 3. Mes: solo 2 dígitos (entre 01 y 12)
     if (name === 'mesExpiracion') {
       const soloDigitos = value.replace(/\D/g, '').slice(0, 2);
       if (soloDigitos === '' || (Number(soloDigitos) <= 12 && Number(soloDigitos) >= 0)) {
@@ -60,24 +59,30 @@ export default function Checkout() {
       return;
     }
 
-    // 4. Año: solo 2 dígitos
     if (name === 'anioExpiracion') {
       const soloDigitos = value.replace(/\D/g, '').slice(0, 2);
       setFormData((prev) => ({ ...prev, [name]: soloDigitos }));
       return;
     }
 
-    // 5. CVV: solo dígitos (máximo 4 caracteres)
     if (name === 'cvv') {
       const soloDigitos = value.replace(/\D/g, '').slice(0, 4);
       setFormData((prev) => ({ ...prev, [name]: soloDigitos }));
       return;
     }
+
+    setFormData((prev) => ({ ...prev, [name]: value }));
   };
 
-  const handleProcesarPago = (e) => {
+  const handleProcesarPago = async (e) => {
     e.preventDefault();
     setErrorMsg('');
+
+    const token = localStorage.getItem('token');
+    if (!token) {
+      setErrorMsg('Debes iniciar sesión antes de confirmar tu compra.');
+      return;
+    }
 
     const tarjetaLimpia = formData.numeroTarjeta.replace(/\s/g, '');
     if (tarjetaLimpia.length < 16) {
@@ -100,16 +105,50 @@ export default function Checkout() {
       return;
     }
 
-    // Simulación del flujo de pago
     if (formData.simularFallo) {
       navigate('/pago_error');
-    } else {
-      const ordenId = `HH-${Math.floor(100000 + Math.random() * 900000)}`;
-      
+      return;
+    }
+
+    setProcesando(true);
+    try {
+      const rawUser =
+        localStorage.getItem('usuario') ||
+        localStorage.getItem('user') ||
+        localStorage.getItem('usuarioActivo') ||
+        '{}';
+      const usuarioGuardado = JSON.parse(rawUser);
+
+      const ordenPayload = {
+        clienteNombre: formData.nombreTitular.trim() || usuarioGuardado.nombre || 'Cliente',
+        clienteCorreo: usuarioGuardado.correo || 'cliente@huertohogar.cl',
+        direccionEnvio: formData.direccionEnvio.trim() || usuarioGuardado.direccion || 'Retiro / Despacho estándar',
+        total: total,
+        items: items.map((item) => ({
+          productoId: Number(item.id),
+          nombre: item.nombre,
+          cantidad: Number(item.cantidad),
+          precioUnitario: Number(item.precio)
+        }))
+      };
+
+      const response = await api.post('/ordenes', ordenPayload);
+      const ordenCreada = response.data;
+      const ordenId = ordenCreada?.numeroOrden || `ORD-${ordenCreada?.id || Math.floor(100000 + Math.random() * 900000)}`;
+
       localStorage.removeItem('carrito');
       window.dispatchEvent(new Event('carritoActualizado'));
 
       navigate('/pago_exitoso', { state: { ordenId, total } });
+    } catch (error) {
+      console.error('Error al registrar la orden:', error);
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        setErrorMsg('Tu sesión expiró o no tienes autorización. Vuelve a iniciar sesión.');
+      } else {
+        setErrorMsg(error.response?.data?.message || 'No se pudo procesar la orden en el servidor. Revisa el stock disponible.');
+      }
+    } finally {
+      setProcesando(false);
     }
   };
 
@@ -137,7 +176,12 @@ export default function Checkout() {
 
         {errorMsg && (
           <div className="alert alert-danger py-2 small mb-4" role="alert">
-            ⚠️ {errorMsg}
+            ⚠️ {errorMsg}{' '}
+            {!localStorage.getItem('token') && (
+              <Link to="/iniciar_sesion" className="fw-bold text-danger text-decoration-underline ms-1">
+                Ir a Iniciar Sesión
+              </Link>
+            )}
           </div>
         )}
 
@@ -145,9 +189,24 @@ export default function Checkout() {
           {/* Formulario de Pago */}
           <div className="col-12 col-lg-7">
             <div className="card shadow-sm border-0 p-4 bg-white rounded-3">
-              <h2 className="h5 fw-bold mb-3 text-success">Datos de la Tarjeta</h2>
+              <h2 className="h5 fw-bold mb-3 text-success">Datos de Envío y Tarjeta</h2>
 
               <form onSubmit={handleProcesarPago}>
+                <div className="mb-3">
+                  <label className="form-label small fw-semibold text-secondary">
+                    Dirección de envío
+                  </label>
+                  <input
+                    type="text"
+                    name="direccionEnvio"
+                    className="form-control"
+                    placeholder="Ej: Av. Vicuña Mackenna 4917, Santiago"
+                    value={formData.direccionEnvio}
+                    onChange={handleChange}
+                    required
+                  />
+                </div>
+
                 {/* Nombre: Solo Texto */}
                 <div className="mb-3">
                   <label className="form-label small fw-semibold text-secondary">
@@ -245,8 +304,12 @@ export default function Checkout() {
                   </label>
                 </div>
 
-                <button type="submit" className="btn btn-success btn-lg w-100 fw-bold shadow-sm">
-                  Pagar ${total.toLocaleString('es-CL')}
+                <button
+                  type="submit"
+                  disabled={procesando}
+                  className="btn btn-success btn-lg w-100 fw-bold shadow-sm"
+                >
+                  {procesando ? 'Procesando pago...' : `Pagar $${total.toLocaleString('es-CL')}`}
                 </button>
               </form>
             </div>

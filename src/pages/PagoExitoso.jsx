@@ -11,6 +11,7 @@ export default function PagoExitoso() {
   return (
     <>
       <Navbar />
+
       <main className="container my-5 py-5 text-center">
         <div className="card shadow-sm border-0 p-5 mx-auto bg-white rounded-3" style={{ maxWidth: '600px' }}>
           <div className="display-1 text-success mb-3">✅</div>
@@ -26,7 +27,7 @@ export default function PagoExitoso() {
             </div>
             <div className="d-flex justify-content-between mb-2">
               <span className="text-muted">Total pagado:</span>
-              <strong className="text-success">${total.toLocaleString('es-CL')}</strong>
+              <strong className="text-success">${Number(total).toLocaleString('es-CL')}</strong>
             </div>
             <div className="d-flex justify-content-between">
               <span className="text-muted">Estado del pedido:</span>
@@ -34,9 +35,12 @@ export default function PagoExitoso() {
             </div>
           </div>
 
-          <div className="d-flex gap-2 justify-content-center">
+          <div className="d-flex gap-2 justify-content-center flex-wrap">
             <Link to="/" className="btn btn-outline-secondary fw-semibold">
               Volver al Inicio
+            </Link>
+            <Link to="/perfil" className="btn btn-outline-success fw-semibold">
+              Ver mis pedidos
             </Link>
             <Link to="/productos" className="btn btn-success fw-bold">
               Seguir Comprando
@@ -44,6 +48,7 @@ export default function PagoExitoso() {
           </div>
         </div>
       </main>
+
       <Footer />
     </>
   );

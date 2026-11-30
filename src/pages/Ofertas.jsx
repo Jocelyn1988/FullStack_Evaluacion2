@@ -2,56 +2,53 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import { productos as productosIniciales } from '../data/productos';
+import api from '../api/axiosConfig';
 import '../css/productos.css';
 
 export default function Ofertas() {
-  const [listaProductos, setListaProductos] = useState([]);
-  const [productoAgregado, setProductoAgregado] = useState(null);
+  const [productosEnOferta, setProductosEnOferta] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState('');
 
-  // Cargar lista dinámica de productos desde localStorage
   useEffect(() => {
-    const guardados = localStorage.getItem('productos_registrados');
-    if (guardados) {
+    const cargarOfertas = async () => {
       try {
-        setListaProductos(JSON.parse(guardados));
-      } catch (e) {
-        console.error("Error al cargar productos en Ofertas", e);
-        setListaProductos(productosIniciales);
+        setCargando(true);
+        const response = await api.get('/productos');
+        const prods = Array.isArray(response.data) ? response.data : [];
+
+        // Si el backend envía flag enOferta, filtra por él; si no, selecciona productos destacados con stock
+        const marcados = prods.filter((p) => p.enOferta);
+        const seleccion = marcados.length > 0 ? marcados : prods.filter((p) => p.stock > 0).slice(0, 4);
+
+        const conDescuento = seleccion.map((p) => {
+          const precioActual = Number(p.precio) || 0;
+          const precioAntes = p.precioOriginal
+            ? Number(p.precioOriginal)
+            : Math.round(precioActual * 1.2);
+          return {
+            ...p,
+            precioActual,
+            precioAntes,
+            etiquetaDescuento: p.descuento || '-20%'
+          };
+        });
+
+        setProductosEnOferta(conDescuento);
+        setErrorCarga('');
+      } catch (error) {
+        console.error('Error al cargar ofertas desde el backend:', error);
+        setErrorCarga('No se pudieron cargar las ofertas. Verifica que el servidor backend esté activo.');
+      } finally {
+        setCargando(false);
       }
-    } else {
-      setListaProductos(productosIniciales);
-    }
+    };
+
+    cargarOfertas();
   }, []);
 
-  // Filtrar solo los productos dinámicos marcados en oferta
-  const productosEnOferta = listaProductos.filter((p) => p.enOferta);
-
-  const handleAgregar = (prod) => {
-    const carritoActual = JSON.parse(localStorage.getItem('carrito') || '[]');
-    const item = carritoActual.find((i) => String(i.id) === String(prod.id));
-
-    if (item) {
-      item.cantidad += 1;
-    } else {
-      carritoActual.push({
-        id: prod.id,
-        nombre: prod.nombre,
-        precio: prod.precioNumero || 0,
-        cantidad: 1,
-        imagen: prod.imagen
-      });
-    }
-
-    localStorage.setItem('carrito', JSON.stringify(carritoActual));
-
-    // Notificar actualización al Navbar
-    window.dispatchEvent(new Event('carritoActualizado'));
-
-    setProductoAgregado(prod.nombre);
-    setTimeout(() => {
-      setProductoAgregado(null);
-    }, 2500);
+  const formatearPrecio = (valor) => {
+    return `$${Number(valor || 0).toLocaleString('es-CL')}`;
   };
 
   return (
@@ -70,84 +67,77 @@ export default function Ofertas() {
           </p>
         </div>
 
-        {/* Grilla de productos en oferta */}
-        <div className="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 g-4">
-          {productosEnOferta.map((prod) => (
-            <div className="col" key={prod.id}>
-              <div className="card h-100 shadow-sm border tarjeta-producto-catalogo p-3 text-center position-relative">
-                {/* Insignia de descuento */}
-                <span className="position-absolute top-0 end-0 m-3 badge bg-danger fw-bold fs-6 shadow-sm">
-                  {prod.descuento || 'OFERTA'}
-                </span>
+        {errorCarga && (
+          <div className="alert alert-danger text-center" role="alert">
+            {errorCarga}
+          </div>
+        )}
 
-                <Link to={`/detalle_producto?id=${prod.id}`}>
-                  <img 
-                    src={prod.imagen} 
-                    alt={prod.nombre} 
-                    className="card-img-top img-catalogo mb-3" 
-                    onError={(e) => { e.target.src = 'https://via.placeholder.com/180'; }}
-                  />
-                </Link>
-
-                <div className="card-body d-flex flex-column justify-content-between p-0">
-                  <span className="badge bg-light text-secondary border w-auto mx-auto mb-2 small">
-                    {prod.categoria}
-                  </span>
-                  
-                  <Link to={`/detalle_producto?id=${prod.id}`} className="text-decoration-none titulo-producto-link mb-2">
-                    {prod.nombre}
-                  </Link>
-
-                  {/* Precios: Original tachado y precio con descuento */}
-                  <div className="mb-3">
-                    {prod.precioOriginal && (
-                      <span className="text-muted text-decoration-line-through small d-block">
-                        {prod.precioOriginal}
-                      </span>
-                    )}
-                    <span className="precio-producto-texto fw-bold text-danger fs-5">
-                      {prod.precio}
+        {cargando ? (
+          <div className="text-center py-5">
+            <div className="spinner-border text-success" role="status">
+              <span className="visually-hidden">Cargando...</span>
+            </div>
+            <p className="text-muted mt-2">Cargando ofertas desde el servidor...</p>
+          </div>
+        ) : (
+          <div className="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 g-4">
+            {productosEnOferta.map((prod) => (
+              <div className="col" key={prod.id}>
+                <div className="card h-100 shadow-sm border tarjeta-producto-catalogo p-3 text-center position-relative d-flex flex-column justify-content-between">
+                  <div>
+                    {/* Insignia de descuento */}
+                    <span className="position-absolute top-0 end-0 m-3 badge bg-danger fw-bold fs-6 shadow-sm">
+                      {prod.etiquetaDescuento}
                     </span>
+
+                    <Link to={`/detalle_producto?id=${prod.id}`}>
+                      <img 
+                        src={prod.imagen} 
+                        alt={prod.nombre} 
+                        className="card-img-top img-catalogo mb-3" 
+                        onError={(e) => { e.target.src = 'https://via.placeholder.com/180'; }}
+                      />
+                    </Link>
+
+                    <div className="card-body p-0">
+                      <span className="badge bg-light text-secondary border w-auto mx-auto mb-2 small">
+                        {prod.categoria || 'General'}
+                      </span>
+                      
+                      <h4 className="h6 m-0 mb-2">
+                        <Link to={`/detalle_producto?id=${prod.id}`} className="text-decoration-none titulo-producto-link">
+                          {prod.nombre}
+                        </Link>
+                      </h4>
+
+                      {/* Precios: Original tachado y precio real de BD */}
+                      <div className="mb-2">
+                        <span className="text-muted text-decoration-line-through small d-block">
+                          {formatearPrecio(prod.precioAntes)}
+                        </span>
+                        <span className="precio-producto-texto fw-bold text-danger fs-5">
+                          {formatearPrecio(prod.precioActual)}
+                        </span>
+                      </div>
+
+                      <small className="d-block text-muted">
+                        Stock: {prod.stock} un.
+                      </small>
+                    </div>
                   </div>
-
-                  <button
-                    type="button"
-                    className="btn btn-success btn-sm w-100 fw-bold shadow-sm"
-                    onClick={() => handleAgregar(prod)}
-                  >
-                    Agregar al carrito
-                  </button>
                 </div>
               </div>
-            </div>
-          ))}
+            ))}
 
-          {productosEnOferta.length === 0 && (
-            <div className="col-12 text-center py-5">
-              <p className="text-muted">Por el momento no hay productos con descuento activo.</p>
-              <Link to="/productos" className="btn btn-outline-success">
-                Ver todos los productos
-              </Link>
-            </div>
-          )}
-        </div>
-
-        {/* Notificación flotante al agregar */}
-        {productoAgregado && (
-          <div className="position-fixed bottom-0 end-0 p-3" style={{ zIndex: 1100 }}>
-            <div className="toast show align-items-center text-bg-success border-0 shadow-lg" role="alert">
-              <div className="d-flex">
-                <div className="toast-body fw-semibold">
-                  🏷️ ¡Se agregó <strong>{productoAgregado}</strong> en oferta al carrito!
-                </div>
-                <button
-                  type="button"
-                  className="btn-close btn-close-white me-2 m-auto"
-                  aria-label="Cerrar"
-                  onClick={() => setProductoAgregado(null)}
-                ></button>
+            {productosEnOferta.length === 0 && !errorCarga && (
+              <div className="col-12 text-center py-5">
+                <p className="text-muted">Por el momento no hay productos con descuento activo.</p>
+                <Link to="/productos" className="btn btn-outline-success">
+                  Ver todos los productos
+                </Link>
               </div>
-            </div>
+            )}
           </div>
         )}
       </main>
