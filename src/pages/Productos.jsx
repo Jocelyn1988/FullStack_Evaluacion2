@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import { productos as productosIniciales } from '../data/productos';
+import api from '../api/axiosConfig';
 import '../css/productos.css';
 
 export default function Productos() {
@@ -11,32 +11,36 @@ export default function Productos() {
 
   const [listaProductos, setListaProductos] = useState([]);
   const [categoriaActiva, setCategoriaActiva] = useState(categoriaURL);
-  const [productoAgregado, setProductoAgregado] = useState(null);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState('');
 
-  // 🔄 CARGA DINÁMICA DESDE LOCALSTORAGE
+  // Carga dinámica desde el backend Spring Boot
   useEffect(() => {
-    const guardados = localStorage.getItem('productos_registrados');
-    if (guardados) {
+    const cargarProductos = async () => {
       try {
-        setListaProductos(JSON.parse(guardados));
-      } catch (e) {
-        console.error("Error al leer productos de localStorage:", e);
-        setListaProductos(productosIniciales);
+        setCargando(true);
+        const response = await api.get('/productos');
+        setListaProductos(response.data);
+        setErrorCarga('');
+      } catch (error) {
+        console.error('Error al cargar productos desde el backend:', error);
+        setErrorCarga('No se pudieron cargar los productos. Verifica que el servidor backend esté activo.');
+      } finally {
+        setCargando(false);
       }
-    } else {
-      localStorage.setItem('productos_registrados', JSON.stringify(productosIniciales));
-      setListaProductos(productosIniciales);
-    }
+    };
+
+    cargarProductos();
   }, []);
 
   useEffect(() => {
     setCategoriaActiva(searchParams.get('cat') || 'Todas');
   }, [searchParams]);
 
-  // Obtener categorías únicas según los productos reales guardados
+  // Obtener categorías únicas según los productos del backend
   const categorias = ['Todas', ...new Set(listaProductos.map((p) => p.categoria || 'General'))];
 
-  // Filtrar productos guardados
+  // Filtrar productos por categoría
   const productosFiltrados = categoriaActiva === 'Todas'
     ? listaProductos
     : listaProductos.filter((p) => p.categoria === categoriaActiva);
@@ -50,29 +54,8 @@ export default function Productos() {
     }
   };
 
-  const handleAgregar = (prod) => {
-    const carritoActual = JSON.parse(localStorage.getItem('carrito') || '[]');
-    const item = carritoActual.find((i) => String(i.id) === String(prod.id));
-
-    if (item) {
-      item.cantidad += 1;
-    } else {
-      carritoActual.push({
-        id: prod.id,
-        nombre: prod.nombre,
-        precio: prod.precioNumero || 0,
-        cantidad: 1,
-        imagen: prod.imagen
-      });
-    }
-
-    localStorage.setItem('carrito', JSON.stringify(carritoActual));
-    window.dispatchEvent(new Event('carritoActualizado'));
-
-    setProductoAgregado(prod.nombre);
-    setTimeout(() => {
-      setProductoAgregado(null);
-    }, 3000);
+  const formatearPrecio = (valor) => {
+    return `$${Number(valor || 0).toLocaleString('es-CL')}`;
   };
 
   return (
@@ -81,6 +64,12 @@ export default function Productos() {
 
       <main className="container my-5">
         <h2 className="text-center mb-4 fw-bold seccion-titulo-catalogo">CATÁLOGO DE PRODUCTOS</h2>
+
+        {errorCarga && (
+          <div className="alert alert-danger text-center" role="alert">
+            {errorCarga}
+          </div>
+        )}
 
         {/* Botones de Categorías */}
         <div className="d-flex justify-content-center flex-wrap gap-2 mb-5">
@@ -110,73 +99,55 @@ export default function Productos() {
           </span>
         </div>
 
-        {/* Grilla de productos */}
-        <div className="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 g-4">
-          {productosFiltrados.map((prod) => (
-            <div className="col" key={prod.id}>
-              <div className="card h-100 shadow-sm border tarjeta-producto-catalogo p-3 text-center d-flex flex-column justify-content-between">
-                <div>
-                  <Link to={`/detalle_producto?id=${prod.id}`}>
-                    <img 
-                      src={prod.imagen} 
-                      alt={prod.nombre} 
-                      className="card-img-top img-catalogo mb-3"
-                      onError={(e) => { e.target.src = 'https://via.placeholder.com/180'; }} 
-                    />
-                  </Link>
+        {/* Estado de carga o Grilla de productos */}
+        {cargando ? (
+          <div className="text-center py-5">
+            <div className="spinner-border text-success" role="status">
+              <span className="visually-hidden">Cargando...</span>
+            </div>
+            <p className="text-muted mt-2">Cargando catálogo desde el servidor...</p>
+          </div>
+        ) : (
+          <div className="row row-cols-1 row-cols-sm-2 row-cols-md-3 row-cols-lg-4 g-4">
+            {productosFiltrados.map((prod) => (
+              <div className="col" key={prod.id}>
+                <div className="card h-100 shadow-sm border tarjeta-producto-catalogo p-3 text-center d-flex flex-column justify-content-between">
+                  <div>
+                    <Link to={`/detalle_producto?id=${prod.id}`}>
+                      <img 
+                        src={prod.imagen} 
+                        alt={prod.nombre} 
+                        className="card-img-top img-catalogo mb-3"
+                        onError={(e) => { e.target.src = 'https://via.placeholder.com/180'; }} 
+                      />
+                    </Link>
 
-                  <div className="card-body p-0">
-                    <span className="badge bg-light text-secondary border w-auto mx-auto mb-2 small">
-                      {prod.categoria}
-                    </span>
-                    <h4 className="h6 m-0 mb-2">
-                      <Link to={`/detalle_producto?id=${prod.id}`} className="text-decoration-none titulo-producto-link">
-                        {prod.nombre}
-                      </Link>
-                    </h4>
-                    <div className="precio-producto-texto mb-3 fw-bold text-success">
-                      {prod.precio}
+                    <div className="card-body p-0">
+                      <span className="badge bg-light text-secondary border w-auto mx-auto mb-2 small">
+                        {prod.categoria}
+                      </span>
+                      <h4 className="h6 m-0 mb-2">
+                        <Link to={`/detalle_producto?id=${prod.id}`} className="text-decoration-none titulo-producto-link">
+                          {prod.nombre}
+                        </Link>
+                      </h4>
+                      <div className="precio-producto-texto mb-1 fw-bold text-success">
+                        {formatearPrecio(prod.precio)}
+                      </div>
+                      <small className={`d-block mb-1 ${prod.stock > 0 ? 'text-muted' : 'text-danger fw-bold'}`}>
+                        {prod.stock > 0 ? `Stock: ${prod.stock} un.` : 'Agotado'}
+                      </small>
                     </div>
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  className="btn btn-outline-success btn-sm w-100 fw-semibold mt-2"
-                  onClick={() => handleAgregar(prod)}
-                >
-                  Agregar al Carrito
-                </button>
               </div>
-            </div>
-          ))}
+            ))}
 
-          {productosFiltrados.length === 0 && (
-            <div className="col-12 text-center py-5">
-              <p className="text-muted">No se encontraron productos en esta categoría.</p>
-            </div>
-          )}
-        </div>
-
-        {/* Notificación flotante de confirmación (Toast) */}
-        {productoAgregado && (
-          <div
-            className="position-fixed bottom-0 end-0 p-3"
-            style={{ zIndex: 1100 }}
-          >
-            <div className="toast show align-items-center text-bg-success border-0 shadow-lg" role="alert">
-              <div className="d-flex">
-                <div className="toast-body fw-semibold">
-                  🛒 ¡Se agregó <strong>{productoAgregado}</strong> al carrito!
-                </div>
-                <button
-                  type="button"
-                  className="btn-close btn-close-white me-2 m-auto"
-                  aria-label="Cerrar"
-                  onClick={() => setProductoAgregado(null)}
-                ></button>
+            {productosFiltrados.length === 0 && !errorCarga && (
+              <div className="col-12 text-center py-5">
+                <p className="text-muted">No se encontraron productos en esta categoría.</p>
               </div>
-            </div>
+            )}
           </div>
         )}
       </main>

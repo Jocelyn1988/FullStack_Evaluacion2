@@ -2,11 +2,13 @@ import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import Navbar from '../components/Navbar';
 import Footer from '../components/Footer';
-import { productos as productosIniciales } from '../data/productos';
+import api from '../api/axiosConfig';
 
 export default function Categorias() {
   const [todasLasCategorias, setTodasLasCategorias] = useState([]);
   const [listaProductos, setListaProductos] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState('');
 
   const infoCategorias = {
     "Frutas Frescas": {
@@ -32,38 +34,41 @@ export default function Categorias() {
   };
 
   useEffect(() => {
-    // 1. Obtener productos dinámicos de localStorage
-    const prodsGuardados = localStorage.getItem('productos_registrados');
-    let prods = productosIniciales;
-    if (prodsGuardados) {
+    const cargarDatos = async () => {
       try {
-        prods = JSON.parse(prodsGuardados);
-      } catch (e) {
-        console.error("Error al cargar productos", e);
+        setCargando(true);
+        const resProductos = await api.get('/productos');
+        const prods = Array.isArray(resProductos.data) ? resProductos.data : [];
+        setListaProductos(prods);
+
+        // Obtener categorías únicas presentes en los productos del backend
+        const categoriasProductos = [...new Set(prods.map((p) => p.categoria || 'General'))];
+
+        // Intentar obtener también categorías desde el endpoint /categorias si está disponible
+        let nombresBackend = [];
+        try {
+          const resCategorias = await api.get('/categorias');
+          if (Array.isArray(resCategorias.data)) {
+            nombresBackend = resCategorias.data
+              .filter((c) => c.estado === 'Activa' || !c.estado)
+              .map((c) => c.nombre || c);
+          }
+        } catch {
+          // Si no existe endpoint /categorias, continúa solo con las de productos
+        }
+
+        const unificadas = [...new Set([...categoriasProductos, ...nombresBackend])];
+        setTodasLasCategorias(unificadas);
+        setErrorCarga('');
+      } catch (error) {
+        console.error('Error al cargar categorías desde el backend:', error);
+        setErrorCarga('No se pudieron cargar las categorías. Verifica que el servidor backend esté activo.');
+      } finally {
+        setCargando(false);
       }
-    }
-    setListaProductos(prods);
+    };
 
-    // 2. Obtener nombres de categoría de productos dinámicos
-    const categoriasProductos = [...new Set(prods.map((p) => p.categoria))];
-
-    // 3. Obtener categorías creadas en el Admin
-    const guardadasAdmin = localStorage.getItem('categorias_registradas');
-    let nombresAdmin = [];
-    if (guardadasAdmin) {
-      try {
-        const parsed = JSON.parse(guardadasAdmin);
-        nombresAdmin = parsed
-          .filter((c) => c.estado === 'Activa' || !c.estado)
-          .map((c) => c.nombre);
-      } catch (e) {
-        console.error("Error al cargar categorías del Admin", e);
-      }
-    }
-
-    // 4. Fusionar listas eliminando duplicados
-    const unificadas = [...new Set([...categoriasProductos, ...nombresAdmin])];
-    setTodasLasCategorias(unificadas);
+    cargarDatos();
   }, []);
 
   return (
@@ -78,41 +83,63 @@ export default function Categorias() {
           </p>
         </div>
 
-        <div className="row g-4">
-          {todasLasCategorias.map((cat) => {
-            const info = infoCategorias[cat] || {
-              icono: "📦",
-              descripcion: "Productos disponibles en nuestra tienda.",
-              colorBorde: "border-secondary-subtle"
-            };
-            
-            // Recuento calculado según productos dinámicos en localStorage
-            const totalItems = listaProductos.filter((p) => p.categoria === cat).length;
+        {errorCarga && (
+          <div className="alert alert-danger text-center" role="alert">
+            {errorCarga}
+          </div>
+        )}
 
-            return (
-              <div className="col-12 col-md-6 col-lg-3" key={cat}>
-                <div className={`card h-100 shadow-sm border ${info.colorBorde} p-4 text-center rounded-3 bg-white`}>
-                  <div className="display-4 mb-3">{info.icono}</div>
-                  <h2 className="h5 fw-bold text-dark mb-2">{cat}</h2>
-                  <p className="text-muted small mb-4 flex-grow-1">
-                    {info.descripcion}
-                  </p>
-                  <div className="mb-3">
-                    <span className="badge bg-light text-dark border">
-                      {totalItems} producto(s)
-                    </span>
+        {cargando ? (
+          <div className="text-center py-5">
+            <div className="spinner-border text-success" role="status">
+              <span className="visually-hidden">Cargando...</span>
+            </div>
+            <p className="text-muted mt-2">Cargando categorías desde el servidor...</p>
+          </div>
+        ) : (
+          <div className="row g-4">
+            {todasLasCategorias.map((cat) => {
+              const info = infoCategorias[cat] || {
+                icono: "📦",
+                descripcion: "Productos disponibles en nuestra tienda.",
+                colorBorde: "border-secondary-subtle"
+              };
+
+              const totalItems = listaProductos.filter(
+                (p) => (p.categoria || 'General') === cat
+              ).length;
+
+              return (
+                <div className="col-12 col-md-6 col-lg-3" key={cat}>
+                  <div className={`card h-100 shadow-sm border ${info.colorBorde} p-4 text-center rounded-3 bg-white`}>
+                    <div className="display-4 mb-3">{info.icono}</div>
+                    <h2 className="h5 fw-bold text-dark mb-2">{cat}</h2>
+                    <p className="text-muted small mb-4 flex-grow-1">
+                      {info.descripcion}
+                    </p>
+                    <div className="mb-3">
+                      <span className="badge bg-light text-dark border">
+                        {totalItems} producto(s)
+                      </span>
+                    </div>
+                    <Link
+                      to={`/productos?cat=${encodeURIComponent(cat)}`}
+                      className="btn btn-outline-success btn-sm w-100 fw-bold"
+                    >
+                      Ver {cat} →
+                    </Link>
                   </div>
-                  <Link
-                    to={`/productos?cat=${encodeURIComponent(cat)}`}
-                    className="btn btn-outline-success btn-sm w-100 fw-bold"
-                  >
-                    Ver {cat} →
-                  </Link>
                 </div>
+              );
+            })}
+
+            {todasLasCategorias.length === 0 && !errorCarga && (
+              <div className="col-12 text-center py-5">
+                <p className="text-muted">No hay categorías disponibles en este momento.</p>
               </div>
-            );
-          })}
-        </div>
+            )}
+          </div>
+        )}
       </main>
 
       <Footer />

@@ -1,56 +1,60 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import AdminSidebar from '../components/AdminSidebar';
-import { productos as productosIniciales } from '../data/productos';
+import api from '../api/axiosConfig';
 import '../css/admin.css';
 
 export default function AdminProductos() {
   const navigate = useNavigate();
 
-  // 1. Cargar productos dinámicos desde localStorage
-  const [productos, setProductos] = useState(() => {
-    try {
-      const guardados = localStorage.getItem('productos_registrados');
-      if (guardados) return JSON.parse(guardados);
-    } catch (e) {
-      console.error("Error al cargar productos", e);
-    }
-    localStorage.setItem('productos_registrados', JSON.stringify(productosIniciales));
-    return productosIniciales;
-  });
+  const [productos, setProductos] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   // Estados para Modales y Filtros
   const [mostrarModalNuevo, setMostrarModalNuevo] = useState(false);
   const [productoDetalle, setProductoDetalle] = useState(null);
   const [productoEditando, setProductoEditando] = useState(null);
   const [filtroCriticos, setFiltroCriticos] = useState(false);
+  const [guardando, setGuardando] = useState(false);
 
-  // Formulario para Crear Producto
+  // Formulario para Crear Producto (alineado con la entidad Producto de Spring Boot)
   const [nuevoProd, setNuevoProd] = useState({
-    id: '',
     nombre: '',
-    precioNumero: 0,
-    precio: '',
-    stock: '',
+    precio: 0,
+    stock: 0,
     categoria: 'Frutas Frescas',
     descripcion: '',
     imagen: '/imagenes/Manzanas Fuji.jpg'
   });
 
-  // Guardar lista en localStorage
-  const guardarCambios = (nuevaLista) => {
-    setProductos(nuevaLista);
+  // 1. Cargar productos reales desde GET /api/v1/productos
+  const cargarProductos = async () => {
     try {
-      localStorage.setItem('productos_registrados', JSON.stringify(nuevaLista));
-    } catch (e) {
-      console.error("Error al guardar en localStorage", e);
+      setCargando(true);
+      const response = await api.get('/productos');
+      setProductos(response.data);
+      setErrorMsg('');
+    } catch (error) {
+      console.error('Error al cargar productos desde backend:', error);
+      setErrorMsg('No se pudieron cargar los productos desde el servidor.');
+    } finally {
+      setCargando(false);
     }
   };
 
-  // Evaluar stock crítico (< 100 unidades/kilos/frascos)
-  const esStockCritico = (stockStr) => {
-    const num = parseInt(stockStr, 10);
-    return isNaN(num) ? false : num < 100;
+  useEffect(() => {
+    cargarProductos();
+  }, []);
+
+  // Evaluar stock crítico (< 20 unidades en inventario)
+  const esStockCritico = (stockVal) => {
+    const num = Number(stockVal);
+    return !isNaN(num) && num < 20;
+  };
+
+  const formatearPrecio = (valor) => {
+    return `$${Number(valor || 0).toLocaleString('es-CL')} CLP`;
   };
 
   // Convertir imagen subida a Base64 (Nuevo Producto)
@@ -73,54 +77,96 @@ export default function AdminProductos() {
     }
   };
 
-  // ACCIÓN 1: CREAR NUEVO PRODUCTO
-  const handleCrearProducto = (e) => {
+  // ACCIÓN 1: CREAR NUEVO PRODUCTO EN EL BACKEND (POST /api/v1/productos)
+  const handleCrearProducto = async (e) => {
     e.preventDefault();
     if (!nuevoProd.nombre.trim()) return;
 
-    const idGenerado = nuevoProd.id.trim() || `PR${Date.now().toString().slice(-4)}`;
-    const nuevo = {
-      ...nuevoProd,
-      id: idGenerado,
-      precioNumero: Number(nuevoProd.precioNumero),
-      precio: `$${Number(nuevoProd.precioNumero).toLocaleString('es-CL')} CLP`
-    };
+    setGuardando(true);
+    setErrorMsg('');
+    try {
+      const payload = {
+        nombre: nuevoProd.nombre.trim(),
+        precio: Number(nuevoProd.precio),
+        stock: Number(nuevoProd.stock),
+        categoria: nuevoProd.categoria,
+        descripcion: nuevoProd.descripcion.trim(),
+        imagen: nuevoProd.imagen
+      };
 
-    guardarCambios([nuevo, ...productos]);
-    setMostrarModalNuevo(false);
-    setNuevoProd({
-      id: '',
-      nombre: '',
-      precioNumero: 0,
-      precio: '',
-      stock: '',
-      categoria: 'Frutas Frescas',
-      descripcion: '',
-      imagen: '/imagenes/Manzanas Fuji.jpg'
-    });
+      const response = await api.post('/productos', payload);
+      setProductos((prev) => [response.data, ...prev]);
+      setMostrarModalNuevo(false);
+      setNuevoProd({
+        nombre: '',
+        precio: 0,
+        stock: 0,
+        categoria: 'Frutas Frescas',
+        descripcion: '',
+        imagen: '/imagenes/Manzanas Fuji.jpg'
+      });
+    } catch (error) {
+      console.error('Error al crear producto:', error);
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        setErrorMsg('No tienes permisos de Administrador o tu sesión expiró. Inicia sesión como Admin.');
+      } else {
+        setErrorMsg(error.response?.data?.message || 'Error al guardar el producto en el servidor.');
+      }
+    } finally {
+      setGuardando(false);
+    }
   };
 
-  // ACCIÓN 2: GUARDAR EDICIÓN
-  const handleGuardarEdicion = (e) => {
+  // ACCIÓN 2: GUARDAR EDICIÓN EN EL BACKEND (PUT /api/v1/productos/{id})
+  const handleGuardarEdicion = async (e) => {
     e.preventDefault();
-    const actualizados = productos.map((p) =>
-      p.id === productoEditando.id
-        ? {
-            ...productoEditando,
-            precioNumero: Number(productoEditando.precioNumero),
-            precio: `$${Number(productoEditando.precioNumero).toLocaleString('es-CL')} CLP`
-          }
-        : p
-    );
-    guardarCambios(actualizados);
-    setProductoEditando(null);
+    setGuardando(true);
+    setErrorMsg('');
+
+    try {
+      const payload = {
+        nombre: productoEditando.nombre.trim(),
+        precio: Number(productoEditando.precio),
+        stock: Number(productoEditando.stock),
+        categoria: productoEditando.categoria,
+        descripcion: (productoEditando.descripcion || '').trim(),
+        imagen: productoEditando.imagen
+      };
+
+      const response = await api.put(`/productos/${productoEditando.id}`, payload);
+      setProductos((prev) =>
+        prev.map((p) => (p.id === productoEditando.id ? response.data : p))
+      );
+      setProductoEditando(null);
+    } catch (error) {
+      console.error('Error al actualizar producto:', error);
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        setErrorMsg('No tienes permisos de Administrador para editar productos.');
+      } else {
+        setErrorMsg(error.response?.data?.message || 'Error al actualizar el producto en el servidor.');
+      }
+    } finally {
+      setGuardando(false);
+    }
   };
 
-  // ACCIÓN 3: ELIMINAR PRODUCTO
-  const handleEliminar = (id, nombre) => {
-    if (window.confirm(`¿Estás seguro de eliminar el producto "${nombre}"?`)) {
-      const filtrados = productos.filter((p) => p.id !== id);
-      guardarCambios(filtrados);
+  // ACCIÓN 3: ELIMINAR PRODUCTO EN EL BACKEND (DELETE /api/v1/productos/{id})
+  const handleEliminar = async (id, nombre) => {
+    if (!window.confirm(`¿Estás seguro de eliminar el producto "${nombre}" de la base de datos?`)) {
+      return;
+    }
+
+    setErrorMsg('');
+    try {
+      await api.delete(`/productos/${id}`);
+      setProductos((prev) => prev.filter((p) => p.id !== id));
+    } catch (error) {
+      console.error('Error al eliminar producto:', error);
+      if (error.response?.status === 401 || error.response?.status === 403) {
+        setErrorMsg('No tienes permisos de Administrador para eliminar productos.');
+      } else {
+        setErrorMsg('No se pudo eliminar el producto (puede estar asociado a una orden existente).');
+      }
     }
   };
 
@@ -140,13 +186,21 @@ export default function AdminProductos() {
 
         <main className="flex-grow-1 p-4 overflow-auto">
           <div className="card shadow-sm border rounded-0 bg-white p-4">
+
+            {errorMsg && (
+              <div className="alert alert-danger py-2 small mb-3" role="alert">
+                ⚠️ {errorMsg}
+              </div>
+            )}
             
             {/* Header y Acciones principales */}
             <div className="d-flex justify-content-between align-items-center mb-4 flex-wrap gap-2">
               <div>
                 <h1 className="h2 fw-bold text-dark m-0">Gestión de Productos</h1>
                 <p className="text-secondary small m-0">
-                  {filtroCriticos ? 'Mostrando únicamente productos con stock crítico' : 'Catálogo general de inventario'}
+                  {filtroCriticos
+                    ? 'Mostrando únicamente productos con stock crítico (< 20 un.)'
+                    : 'Catálogo general sincronizado con el servidor'}
                 </p>
               </div>
 
@@ -178,87 +232,94 @@ export default function AdminProductos() {
             </div>
 
             {/* TABLA DE PRODUCTOS CON TODAS LAS ACCIONES */}
-            <div className="table-responsive">
-              <table className="table table-sm table-striped align-middle m-0">
-                <thead>
-                  <tr className="table-light">
-                    <th className="fw-semibold py-2">Código ID</th>
-                    <th className="fw-semibold py-2">Producto</th>
-                    <th className="fw-semibold py-2">Categoría</th>
-                    <th className="fw-semibold py-2">Stock</th>
-                    <th className="fw-semibold py-2 text-end">Precio</th>
-                    <th className="fw-semibold py-2 text-center" style={{ width: '140px' }}>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {productosMostrar.map((prod) => {
-                    const critico = esStockCritico(prod.stock);
-                    return (
-                      <tr key={prod.id} className={critico ? 'table-warning-subtle' : ''}>
-                        <td className="py-2 text-secondary small fw-bold">#{prod.id}</td>
-                        <td className="py-2 text-dark small fw-bold">
-                          <div className="d-flex align-items-center gap-2">
-                            <img 
-                              src={prod.imagen} 
-                              alt={prod.nombre} 
-                              style={{ width: '32px', height: '32px', objectFit: 'cover' }} 
-                              className="rounded border"
-                              onError={(e) => { e.target.src = 'https://via.placeholder.com/32'; }}
-                            />
-                            <span>{prod.nombre}</span>
-                          </div>
-                        </td>
-                        <td className="py-2 text-secondary small">{prod.categoria}</td>
-                        <td className="py-2 small">
-                          <span className={`badge ${critico ? 'bg-danger text-white' : 'bg-success-subtle text-success'}`}>
-                            {prod.stock} {critico && '⚠️ (Bajo)'}
-                          </span>
-                        </td>
-                        <td className="py-2 text-end fw-bold small text-dark">{prod.precio}</td>
-                        <td className="py-2 text-center">
-                          <div className="d-flex justify-content-center gap-1">
-                            {/* MOSTRAR DETALLE */}
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-info px-2 py-0"
-                              title="Ver detalle del producto"
-                              onClick={() => setProductoDetalle(prod)}
-                            >
-                              👁️
-                            </button>
-                            {/* EDITAR PRODUCTO */}
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-primary px-2 py-0"
-                              title="Editar producto"
-                              onClick={() => setProductoEditando({ ...prod })}
-                            >
-                              ✏️
-                            </button>
-                            {/* ELIMINAR PRODUCTO */}
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-danger px-2 py-0"
-                              title="Eliminar producto"
-                              onClick={() => handleEliminar(prod.id, prod.nombre)}
-                            >
-                              🗑️
-                            </button>
-                          </div>
+            {cargando ? (
+              <div className="text-center py-5">
+                <div className="spinner-border text-success" role="status"></div>
+                <p className="text-muted small mt-2">Cargando inventario desde el backend...</p>
+              </div>
+            ) : (
+              <div className="table-responsive">
+                <table className="table table-sm table-striped align-middle m-0">
+                  <thead>
+                    <tr className="table-light">
+                      <th className="fw-semibold py-2">ID</th>
+                      <th className="fw-semibold py-2">Producto</th>
+                      <th className="fw-semibold py-2">Categoría</th>
+                      <th className="fw-semibold py-2">Stock</th>
+                      <th className="fw-semibold py-2 text-end">Precio</th>
+                      <th className="fw-semibold py-2 text-center" style={{ width: '140px' }}>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {productosMostrar.map((prod) => {
+                      const critico = esStockCritico(prod.stock);
+                      return (
+                        <tr key={prod.id} className={critico ? 'table-warning-subtle' : ''}>
+                          <td className="py-2 text-secondary small fw-bold">#{prod.id}</td>
+                          <td className="py-2 text-dark small fw-bold">
+                            <div className="d-flex align-items-center gap-2">
+                              <img 
+                                src={prod.imagen} 
+                                alt={prod.nombre} 
+                                style={{ width: '32px', height: '32px', objectFit: 'cover' }} 
+                                className="rounded border"
+                                onError={(e) => { e.target.src = 'https://via.placeholder.com/32'; }}
+                              />
+                              <span>{prod.nombre}</span>
+                            </div>
+                          </td>
+                          <td className="py-2 text-secondary small">{prod.categoria}</td>
+                          <td className="py-2 small">
+                            <span className={`badge ${critico ? 'bg-danger text-white' : 'bg-success-subtle text-success'}`}>
+                              {prod.stock} un. {critico && '⚠️ (Bajo)'}
+                            </span>
+                          </td>
+                          <td className="py-2 text-end fw-bold small text-dark">{formatearPrecio(prod.precio)}</td>
+                          <td className="py-2 text-center">
+                            <div className="d-flex justify-content-center gap-1">
+                              {/* MOSTRAR DETALLE */}
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-info px-2 py-0"
+                                title="Ver detalle del producto"
+                                onClick={() => setProductoDetalle(prod)}
+                              >
+                                👁️
+                              </button>
+                              {/* EDITAR PRODUCTO */}
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-primary px-2 py-0"
+                                title="Editar producto"
+                                onClick={() => setProductoEditando({ ...prod })}
+                              >
+                                ✏️
+                              </button>
+                              {/* ELIMINAR PRODUCTO */}
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-danger px-2 py-0"
+                                title="Eliminar producto"
+                                onClick={() => handleEliminar(prod.id, prod.nombre)}
+                              >
+                                🗑️
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {productosMostrar.length === 0 && (
+                      <tr>
+                        <td colSpan="6" className="text-center py-4 text-muted">
+                          No se encontraron productos en esta sección.
                         </td>
                       </tr>
-                    );
-                  })}
-                  {productosMostrar.length === 0 && (
-                    <tr>
-                      <td colSpan="6" className="text-center py-4 text-muted">
-                        No se encontraron productos en esta sección.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
           </div>
         </main>
@@ -276,17 +337,17 @@ export default function AdminProductos() {
               <form onSubmit={handleCrearProducto}>
                 <div className="modal-body">
                   <div className="row g-3">
-                    <div className="col-6">
-                      <label className="form-label small fw-semibold">Código ID</label>
+                    <div className="col-12 col-md-6">
+                      <label className="form-label small fw-semibold">Nombre del Producto</label>
                       <input
                         type="text"
                         className="form-control form-control-sm"
-                        placeholder="Ej: FR004"
-                        value={nuevoProd.id}
-                        onChange={(e) => setNuevoProd({ ...nuevoProd, id: e.target.value })}
+                        value={nuevoProd.nombre}
+                        onChange={(e) => setNuevoProd({ ...nuevoProd, nombre: e.target.value })}
+                        required
                       />
                     </div>
-                    <div className="col-6">
+                    <div className="col-12 col-md-6">
                       <label className="form-label small fw-semibold">Categoría</label>
                       <select
                         className="form-select form-select-sm"
@@ -299,30 +360,22 @@ export default function AdminProductos() {
                         <option value="Productos Lácteos">Productos Lácteos</option>
                       </select>
                     </div>
-                    <div className="col-12">
-                      <label className="form-label small fw-semibold">Nombre del Producto</label>
-                      <input
-                        type="text"
-                        className="form-control form-control-sm"
-                        value={nuevoProd.nombre}
-                        onChange={(e) => setNuevoProd({ ...nuevoProd, nombre: e.target.value })}
-                        required
-                      />
-                    </div>
                     <div className="col-6">
                       <label className="form-label small fw-semibold">Precio ($ CLP)</label>
                       <input
                         type="number"
+                        min="0"
                         className="form-control form-control-sm"
-                        value={nuevoProd.precioNumero}
-                        onChange={(e) => setNuevoProd({ ...nuevoProd, precioNumero: e.target.value })}
+                        value={nuevoProd.precio}
+                        onChange={(e) => setNuevoProd({ ...nuevoProd, precio: e.target.value })}
                         required
                       />
                     </div>
                     <div className="col-6">
-                      <label className="form-label small fw-semibold">Stock (Ej: 150 kilos)</label>
+                      <label className="form-label small fw-semibold">Stock (Unidades)</label>
                       <input
-                        type="text"
+                        type="number"
+                        min="0"
                         className="form-control form-control-sm"
                         value={nuevoProd.stock}
                         onChange={(e) => setNuevoProd({ ...nuevoProd, stock: e.target.value })}
@@ -330,7 +383,6 @@ export default function AdminProductos() {
                       />
                     </div>
                     
-                    {/* FOTO: Cargar Archivo o Ruta URL */}
                     <div className="col-6">
                       <label className="form-label small fw-semibold">Subir Foto (Equipo)</label>
                       <input
@@ -376,8 +428,8 @@ export default function AdminProductos() {
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMostrarModalNuevo(false)}>
                     Cancelar
                   </button>
-                  <button type="submit" className="btn btn-success btn-sm fw-bold">
-                    Guardar Producto
+                  <button type="submit" disabled={guardando} className="btn btn-success btn-sm fw-bold">
+                    {guardando ? 'Guardando...' : 'Guardar Producto'}
                   </button>
                 </div>
               </form>
@@ -386,7 +438,7 @@ export default function AdminProductos() {
         </div>
       )}
 
-      {/* 2. MODAL: DETALLE DEL PRODUCTO (👁️) */}
+      {/* 2. MODAL: DETALLE DEL PRODUCTO */}
       {productoDetalle && (
         <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
           <div className="modal-dialog modal-dialog-centered">
@@ -405,8 +457,8 @@ export default function AdminProductos() {
                 />
                 <h4 className="fw-bold text-dark">{productoDetalle.nombre}</h4>
                 <span className="badge bg-secondary mb-3">{productoDetalle.categoria}</span>
-                <p className="text-start"><strong>Precio:</strong> {productoDetalle.precio}</p>
-                <p className="text-start"><strong>Stock:</strong> {productoDetalle.stock}</p>
+                <p className="text-start"><strong>Precio:</strong> {formatearPrecio(productoDetalle.precio)}</p>
+                <p className="text-start"><strong>Stock:</strong> {productoDetalle.stock} unidades</p>
                 <p className="text-start"><strong>Descripción:</strong> {productoDetalle.descripcion || 'Sin descripción.'}</p>
               </div>
               <div className="modal-footer justify-content-between">
@@ -429,7 +481,7 @@ export default function AdminProductos() {
         </div>
       )}
 
-      {/* 3. MODAL: EDITAR PRODUCTO (✏️) */}
+      {/* 3. MODAL: EDITAR PRODUCTO */}
       {productoEditando && (
         <div className="modal show d-block" tabIndex="-1" style={{ backgroundColor: 'rgba(0,0,0,0.5)' }}>
           <div className="modal-dialog modal-dialog-centered modal-lg">
@@ -455,16 +507,18 @@ export default function AdminProductos() {
                       <label className="form-label small fw-semibold">Precio ($ CLP)</label>
                       <input
                         type="number"
+                        min="0"
                         className="form-control form-control-sm"
-                        value={productoEditando.precioNumero || 0}
-                        onChange={(e) => setProductoEditando({ ...productoEditando, precioNumero: e.target.value })}
+                        value={productoEditando.precio || 0}
+                        onChange={(e) => setProductoEditando({ ...productoEditando, precio: e.target.value })}
                         required
                       />
                     </div>
                     <div className="col-6">
-                      <label className="form-label small fw-semibold">Stock</label>
+                      <label className="form-label small fw-semibold">Stock (Unidades)</label>
                       <input
-                        type="text"
+                        type="number"
+                        min="0"
                         className="form-control form-control-sm"
                         value={productoEditando.stock}
                         onChange={(e) => setProductoEditando({ ...productoEditando, stock: e.target.value })}
@@ -485,7 +539,6 @@ export default function AdminProductos() {
                       </select>
                     </div>
 
-                    {/* Cambiar Foto al Editar */}
                     <div className="col-6">
                       <label className="form-label small fw-semibold">Cambiar Foto (Equipo)</label>
                       <input
@@ -520,7 +573,7 @@ export default function AdminProductos() {
                       <textarea
                         className="form-control form-control-sm"
                         rows="3"
-                        value={productoEditando.descripcion}
+                        value={productoEditando.descripcion || ''}
                         onChange={(e) => setProductoEditando({ ...productoEditando, descripcion: e.target.value })}
                       ></textarea>
                     </div>
@@ -530,8 +583,8 @@ export default function AdminProductos() {
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setProductoEditando(null)}>
                     Cancelar
                   </button>
-                  <button type="submit" className="btn btn-success btn-sm fw-bold">
-                    Guardar Cambios
+                  <button type="submit" disabled={guardando} className="btn btn-success btn-sm fw-bold">
+                    {guardando ? 'Guardando...' : 'Guardar Cambios'}
                   </button>
                 </div>
               </form>

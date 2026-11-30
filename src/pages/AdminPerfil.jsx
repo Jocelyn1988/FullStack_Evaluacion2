@@ -1,30 +1,84 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import AdminSidebar from '../components/AdminSidebar';
+import api from '../api/axiosConfig';
 import '../css/admin.css';
 
 export default function AdminPerfil() {
-  const [perfil, setPerfil] = useState(() => {
-    const guardado = localStorage.getItem('admin_perfil');
-    if (guardado) {
-      try {
-        return JSON.parse(guardado);
-      } catch (e) {
-        console.error("Error al leer perfil", e);
-      }
-    }
-    return {
-      nombre: "Administrador Huerto Hogar",
-      email: "admin@huertohogar.cl",
-      telefono: "+56 9 8765 4321",
-      rol: "Administrador General",
-      region: "Región Metropolitana de Santiago",
-      comuna: "Santiago"
-    };
-  });
+  const leerSesionInicial = () => {
+    try {
+      const sesionRaw =
+        localStorage.getItem('usuario') ||
+        localStorage.getItem('user') ||
+        localStorage.getItem('usuarioActivo');
+      const perfilExtraRaw = localStorage.getItem('admin_perfil');
 
+      const sesion = sesionRaw ? JSON.parse(sesionRaw) : {};
+      const extra = perfilExtraRaw ? JSON.parse(perfilExtraRaw) : {};
+
+      return {
+        id: sesion.id || extra.id || null,
+        nombre: sesion.nombre || extra.nombre || 'Administrador Huerto Hogar',
+        email: sesion.correo || sesion.email || extra.email || 'admin@huertohogar.cl',
+        telefono: sesion.telefono || extra.telefono || '+56 9 8765 4321',
+        rol: sesion.rol || extra.rol || 'ADMIN',
+        region: sesion.region || extra.region || 'Región Metropolitana de Santiago',
+        comuna: sesion.comuna || extra.comuna || 'Santiago'
+      };
+    } catch (e) {
+      console.error('Error al leer datos de sesión:', e);
+      return {
+        id: null,
+        nombre: 'Administrador Huerto Hogar',
+        email: 'admin@huertohogar.cl',
+        telefono: '+56 9 8765 4321',
+        rol: 'ADMIN',
+        region: 'Región Metropolitana de Santiago',
+        comuna: 'Santiago'
+      };
+    }
+  };
+
+  const [perfil, setPerfil] = useState(leerSesionInicial);
   const [editando, setEditando] = useState(false);
-  const [formData, setFormData] = useState({ ...perfil });
+  const [formData, setFormData] = useState(leerSesionInicial);
   const [mensaje, setMensaje] = useState('');
+  const [guardando, setGuardando] = useState(false);
+
+  // Sincronizar con el usuario autenticado en el backend al cargar
+  useEffect(() => {
+    const cargarPerfilBackend = async () => {
+      try {
+        const res = await api.get('/usuarios');
+        if (Array.isArray(res.data)) {
+          const actual = res.data.find(
+            (u) =>
+              (perfil.id && String(u.id) === String(perfil.id)) ||
+              (u.correo || u.email)?.toLowerCase() === perfil.email?.toLowerCase()
+          );
+
+          if (actual) {
+            const actualizado = {
+              ...perfil,
+              id: actual.id,
+              nombre: actual.nombre || perfil.nombre,
+              email: actual.correo || actual.email || perfil.email,
+              telefono: actual.telefono || perfil.telefono,
+              rol: actual.rol || perfil.rol,
+              region: actual.region || perfil.region,
+              comuna: actual.comuna || perfil.comuna
+            };
+            setPerfil(actualizado);
+            setFormData(actualizado);
+          }
+        }
+      } catch {
+        // Si el endpoint /usuarios no está habilitado o no responde, mantiene los datos de sesión
+      }
+    };
+
+    cargarPerfilBackend();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const handleChange = (e) => {
     setFormData({
@@ -33,13 +87,51 @@ export default function AdminPerfil() {
     });
   };
 
-  const handleGuardar = (e) => {
+  const handleGuardar = async (e) => {
     e.preventDefault();
-    setPerfil(formData);
-    localStorage.setItem('admin_perfil', JSON.stringify(formData));
-    setEditando(false);
-    setMensaje('¡Perfil actualizado correctamente!');
-    setTimeout(() => setMensaje(''), 3000);
+    setGuardando(true);
+
+    try {
+      // Si el usuario tiene ID en BD, intentar actualizar en Spring Boot
+      if (formData.id) {
+        try {
+          await api.put(`/usuarios/${formData.id}`, {
+            nombre: formData.nombre.trim(),
+            correo: formData.email.trim(),
+            telefono: formData.telefono.trim(),
+            region: formData.region.trim(),
+            comuna: formData.comuna.trim(),
+            rol: formData.rol
+          });
+        } catch {
+          // Respaldo local si el backend no expone PUT /usuarios/{id} para perfil
+        }
+      }
+
+      setPerfil(formData);
+      localStorage.setItem('admin_perfil', JSON.stringify(formData));
+
+      // Actualizar también la sesión activa para mantener consistencia en toda la app
+      const sesionActual = JSON.parse(localStorage.getItem('usuario') || '{}');
+      if (sesionActual && Object.keys(sesionActual).length > 0) {
+        const sesionActualizada = {
+          ...sesionActual,
+          nombre: formData.nombre.trim(),
+          correo: formData.email.trim(),
+          telefono: formData.telefono.trim(),
+          region: formData.region.trim(),
+          comuna: formData.comuna.trim()
+        };
+        localStorage.setItem('usuario', JSON.stringify(sesionActualizada));
+        window.dispatchEvent(new Event('storage'));
+      }
+
+      setEditando(false);
+      setMensaje('¡Perfil actualizado correctamente!');
+      setTimeout(() => setMensaje(''), 3000);
+    } finally {
+      setGuardando(false);
+    }
   };
 
   return (
@@ -165,8 +257,8 @@ export default function AdminPerfil() {
                   </div>
 
                   <div className="col-12 d-flex gap-2 mt-4">
-                    <button type="submit" className="btn btn-success fw-bold">
-                      Guardar Cambios
+                    <button type="submit" disabled={guardando} className="btn btn-success fw-bold">
+                      {guardando ? 'Guardando...' : 'Guardar Cambios'}
                     </button>
                     <button 
                       type="button" 

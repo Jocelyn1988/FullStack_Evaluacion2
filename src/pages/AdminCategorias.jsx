@@ -1,72 +1,149 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
 import AdminSidebar from '../components/AdminSidebar';
-import { productos } from '../data/productos';
+import api from '../api/axiosConfig';
 import { categoriasIniciales } from '../data/categorias';
 import '../css/admin.css';
 
 export default function AdminCategorias() {
-  const navigate = useNavigate();
-
-  // Cargar desde localStorage o inicializar con los datos de src/data/categorias.js
-  const [categorias, setCategorias] = useState(() => {
-    try {
-      const guardadas = localStorage.getItem('categorias_registradas');
-      if (guardadas) {
-        return JSON.parse(guardados);
-      }
-    } catch (e) {
-      console.error("Error leyendo localStorage:", e);
-    }
-    localStorage.setItem('categorias_registradas', JSON.stringify(categoriasIniciales));
-    return categoriasIniciales;
-  });
+  const [categorias, setCategorias] = useState([]);
+  const [productosBackend, setProductosBackend] = useState([]);
+  const [cargando, setCargando] = useState(true);
+  const [guardando, setGuardando] = useState(false);
+  const [usaApiCategorias, setUsaApiCategorias] = useState(false);
 
   const [mostrarModalNueva, setMostrarModalNueva] = useState(false);
   const [nuevaCategoria, setNuevaCategoria] = useState({ nombre: '', descripcion: '', estado: 'Activa' });
   const [categoriaEditando, setCategoriaEditando] = useState(null);
 
-  const actualizarCategorias = (nuevaLista) => {
+  useEffect(() => {
+    const cargarDatos = async () => {
+      setCargando(true);
+
+      // 1. Obtener productos reales desde el backend para el conteo por categoría
+      let prods = [];
+      try {
+        const resProds = await api.get('/productos');
+        prods = Array.isArray(resProds.data) ? resProds.data : [];
+        setProductosBackend(prods);
+      } catch (error) {
+        console.error('Error al cargar productos desde backend:', error);
+      }
+
+      // 2. Intentar cargar categorías desde /api/v1/categorias; si no existe, usar respaldo local + categorías de BD
+      try {
+        const resCats = await api.get('/categorias');
+        if (Array.isArray(resCats.data)) {
+          setCategorias(resCats.data);
+          setUsaApiCategorias(true);
+          setCargando(false);
+          return;
+        }
+      } catch {
+        setUsaApiCategorias(false);
+      }
+
+      // Respaldo combinado: categorías guardadas + categorías existentes en productos de BD
+      let base = [];
+      try {
+        const guardadas = localStorage.getItem('categorias_registradas');
+        base = guardadas ? JSON.parse(guardadas) : [...categoriasIniciales];
+      } catch {
+        base = [...categoriasIniciales];
+      }
+
+      const nombresExistentes = new Set(base.map((c) => c.nombre));
+      prods.forEach((p, idx) => {
+        const catNombre = p.categoria || 'General';
+        if (!nombresExistentes.has(catNombre)) {
+          nombresExistentes.add(catNombre);
+          base.push({
+            id: 1000 + idx,
+            nombre: catNombre,
+            descripcion: 'Categoría registrada en catálogo',
+            estado: 'Activa'
+          });
+        }
+      });
+
+      localStorage.setItem('categorias_registradas', JSON.stringify(base));
+      setCategorias(base);
+      setCargando(false);
+    };
+
+    cargarDatos();
+  }, []);
+
+  const guardarLocal = (nuevaLista) => {
     setCategorias(nuevaLista);
-    try {
-      localStorage.setItem('categorias_registradas', JSON.stringify(nuevaLista));
-    } catch (e) {
-      console.error("Error guardando en localStorage:", e);
-    }
+    localStorage.setItem('categorias_registradas', JSON.stringify(nuevaLista));
   };
 
   // Acción: Crear Nueva Categoría
-  const handleCrearCategoria = (e) => {
+  const handleCrearCategoria = async (e) => {
     e.preventDefault();
     if (!nuevaCategoria.nombre.trim()) return;
 
-    const nueva = {
-      id: Date.now(),
+    setGuardando(true);
+    const payload = {
       nombre: nuevaCategoria.nombre.trim(),
       descripcion: nuevaCategoria.descripcion.trim() || 'Sin descripción',
       estado: nuevaCategoria.estado
     };
 
-    actualizarCategorias([nueva, ...categorias]);
-    setNuevaCategoria({ nombre: '', descripcion: '', estado: 'Activa' });
-    setMostrarModalNueva(false);
+    try {
+      if (usaApiCategorias) {
+        const res = await api.post('/categorias', payload);
+        setCategorias((prev) => [res.data, ...prev]);
+      } else {
+        guardarLocal([{ id: Date.now(), ...payload }, ...categorias]);
+      }
+      setNuevaCategoria({ nombre: '', descripcion: '', estado: 'Activa' });
+      setMostrarModalNueva(false);
+    } catch (error) {
+      console.error('Error al crear categoría:', error);
+    } finally {
+      setGuardando(false);
+    }
   };
 
   // Acción: Guardar Edición
-  const handleGuardarEdicion = (e) => {
+  const handleGuardarEdicion = async (e) => {
     e.preventDefault();
-    const modificadas = categorias.map((cat) =>
-      cat.id === categoriaEditando.id ? categoriaEditando : cat
-    );
-    actualizarCategorias(modificadas);
-    setCategoriaEditando(null);
+    setGuardando(true);
+
+    try {
+      if (usaApiCategorias) {
+        const res = await api.put(`/categorias/${categoriaEditando.id}`, categoriaEditando);
+        setCategorias((prev) =>
+          prev.map((cat) => (cat.id === categoriaEditando.id ? res.data : cat))
+        );
+      } else {
+        const modificadas = categorias.map((cat) =>
+          cat.id === categoriaEditando.id ? categoriaEditando : cat
+        );
+        guardarLocal(modificadas);
+      }
+      setCategoriaEditando(null);
+    } catch (error) {
+      console.error('Error al editar categoría:', error);
+    } finally {
+      setGuardando(false);
+    }
   };
 
   // Acción: Eliminar Categoría
-  const handleEliminar = (id, nombre) => {
-    if (window.confirm(`¿Estás seguro de eliminar la categoría "${nombre}"?`)) {
-      const filtradas = categorias.filter((cat) => cat.id !== id);
-      actualizarCategorias(filtradas);
+  const handleEliminar = async (id, nombre) => {
+    if (!window.confirm(`¿Estás seguro de eliminar la categoría "${nombre}"?`)) return;
+
+    try {
+      if (usaApiCategorias) {
+        await api.delete(`/categorias/${id}`);
+        setCategorias((prev) => prev.filter((cat) => cat.id !== id));
+      } else {
+        guardarLocal(categorias.filter((cat) => cat.id !== id));
+      }
+    } catch (error) {
+      console.error('Error al eliminar categoría:', error);
     }
   };
 
@@ -86,7 +163,12 @@ export default function AdminCategorias() {
           <div className="card shadow-sm border rounded-0 bg-white p-4">
             
             <div className="d-flex justify-content-between align-items-center mb-3">
-              <h1 className="h2 fw-bold text-dark m-0">Categorías</h1>
+              <div>
+                <h1 className="h2 fw-bold text-dark m-0">Categorías</h1>
+                <p className="text-secondary small m-0">
+                  Recuento de productos sincronizado con el servidor
+                </p>
+              </div>
               
               <button 
                 type="button" 
@@ -98,69 +180,78 @@ export default function AdminCategorias() {
             </div>
 
             {/* TABLA DE CATEGORÍAS */}
-            <div className="table-responsive">
-              <table className="table table-sm table-striped align-middle m-0">
-                <thead>
-                  <tr className="table-light">
-                    <th className="fw-semibold py-2">ID</th>
-                    <th className="fw-semibold py-2">Nombre de Categoría</th>
-                    <th className="fw-semibold py-2">Descripción</th>
-                    <th className="fw-semibold py-2">Productos Asociados</th>
-                    <th className="fw-semibold py-2">Estado</th>
-                    <th className="fw-semibold py-2 text-center" style={{ width: '130px' }}>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {categorias.map((cat) => {
-                    const totalProds = productos.filter((p) => p.categoria === cat.nombre).length;
-                    return (
-                      <tr key={cat.id}>
-                        <td className="py-2 text-secondary small">#{cat.id}</td>
-                        <td className="py-2 text-dark small fw-bold">{cat.nombre}</td>
-                        <td className="py-2 text-secondary small">{cat.descripcion}</td>
-                        <td className="py-2 small">
-                          <span className="badge bg-light text-dark border">
-                            {totalProds} producto(s)
-                          </span>
-                        </td>
-                        <td className="py-2 small">
-                          <span className={`badge ${cat.estado === 'Activa' ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`}>
-                            {cat.estado}
-                          </span>
-                        </td>
-                        <td className="py-2 text-center">
-                          <div className="d-flex justify-content-center gap-2">
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-primary px-2 py-0"
-                              title="Editar categoría"
-                              onClick={() => setCategoriaEditando({ ...cat })}
-                            >
-                              ✏️
-                            </button>
-                            <button
-                              type="button"
-                              className="btn btn-sm btn-outline-danger px-2 py-0"
-                              title="Eliminar categoría"
-                              onClick={() => handleEliminar(cat.id, cat.nombre)}
-                            >
-                              🗑️
-                            </button>
-                          </div>
+            {cargando ? (
+              <div className="text-center py-5">
+                <div className="spinner-border text-success" role="status"></div>
+                <p className="text-muted small mt-2">Cargando categorías...</p>
+              </div>
+            ) : (
+              <div className="table-responsive">
+                <table className="table table-sm table-striped align-middle m-0">
+                  <thead>
+                    <tr className="table-light">
+                      <th className="fw-semibold py-2">ID</th>
+                      <th className="fw-semibold py-2">Nombre de Categoría</th>
+                      <th className="fw-semibold py-2">Descripción</th>
+                      <th className="fw-semibold py-2">Productos Asociados</th>
+                      <th className="fw-semibold py-2">Estado</th>
+                      <th className="fw-semibold py-2 text-center" style={{ width: '130px' }}>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {categorias.map((cat) => {
+                      const totalProds = productosBackend.filter(
+                        (p) => (p.categoria || 'General') === cat.nombre
+                      ).length;
+                      return (
+                        <tr key={cat.id}>
+                          <td className="py-2 text-secondary small">#{cat.id}</td>
+                          <td className="py-2 text-dark small fw-bold">{cat.nombre}</td>
+                          <td className="py-2 text-secondary small">{cat.descripcion}</td>
+                          <td className="py-2 small">
+                            <span className="badge bg-light text-dark border">
+                              {totalProds} producto(s)
+                            </span>
+                          </td>
+                          <td className="py-2 small">
+                            <span className={`badge ${cat.estado === 'Activa' ? 'bg-success-subtle text-success' : 'bg-secondary-subtle text-secondary'}`}>
+                              {cat.estado}
+                            </span>
+                          </td>
+                          <td className="py-2 text-center">
+                            <div className="d-flex justify-content-center gap-2">
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-primary px-2 py-0"
+                                title="Editar categoría"
+                                onClick={() => setCategoriaEditando({ ...cat })}
+                              >
+                                ✏️
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-danger px-2 py-0"
+                                title="Eliminar categoría"
+                                onClick={() => handleEliminar(cat.id, cat.nombre)}
+                              >
+                                🗑️
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {categorias.length === 0 && (
+                      <tr>
+                        <td colSpan="6" className="text-center py-4 text-muted">
+                          No hay categorías registradas.
                         </td>
                       </tr>
-                    );
-                  })}
-                  {categorias.length === 0 && (
-                    <tr>
-                      <td colSpan="6" className="text-center py-4 text-muted">
-                        No hay categorías registradas.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
 
           </div>
         </main>
@@ -214,8 +305,8 @@ export default function AdminCategorias() {
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setMostrarModalNueva(false)}>
                     Cancelar
                   </button>
-                  <button type="submit" className="btn btn-success btn-sm fw-bold">
-                    Guardar Categoría
+                  <button type="submit" disabled={guardando} className="btn btn-success btn-sm fw-bold">
+                    {guardando ? 'Guardando...' : 'Guardar Categoría'}
                   </button>
                 </div>
               </form>
@@ -270,8 +361,8 @@ export default function AdminCategorias() {
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => setCategoriaEditando(null)}>
                     Cancelar
                   </button>
-                  <button type="submit" className="btn btn-success btn-sm fw-bold">
-                    Guardar Cambios
+                  <button type="submit" disabled={guardando} className="btn btn-success btn-sm fw-bold">
+                    {guardando ? 'Guardando...' : 'Guardar Cambios'}
                   </button>
                 </div>
               </form>
