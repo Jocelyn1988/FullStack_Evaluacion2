@@ -142,7 +142,7 @@ export default function RegistrarUsuario() {
                     type="text"
                     name="nombre"
                     className="form-control"
-                    placeholder="Ej: Juan Opazo"
+                    placeholder="Ej: Nombre Apellido"
                     value={formData.nombre}
                     onChange={handleChange}
                     required

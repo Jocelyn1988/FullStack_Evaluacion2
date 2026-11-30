@@ -90,7 +90,11 @@ export default function Checkout() {
       return;
     }
 
-    if (formData.mesExpiracion.length < 2 || Number(formData.mesExpiracion) < 1 || Number(formData.mesExpiracion) > 12) {
+    if (
+      formData.mesExpiracion.length < 2 ||
+      Number(formData.mesExpiracion) < 1 ||
+      Number(formData.mesExpiracion) > 12
+    ) {
       setErrorMsg('Ingrese un mes de expiración válido (01 a 12).');
       return;
     }
@@ -120,12 +124,16 @@ export default function Checkout() {
       const usuarioGuardado = JSON.parse(rawUser);
 
       const ordenPayload = {
+        usuarioId: usuarioGuardado.id || null,
         clienteNombre: formData.nombreTitular.trim() || usuarioGuardado.nombre || 'Cliente',
         clienteCorreo: usuarioGuardado.correo || 'cliente@huertohogar.cl',
-        direccionEnvio: formData.direccionEnvio.trim() || usuarioGuardado.direccion || 'Retiro / Despacho estándar',
+        direccionEnvio:
+          formData.direccionEnvio.trim() ||
+          usuarioGuardado.direccion ||
+          'Retiro / Despacho estándar',
         total: total,
         items: items.map((item) => ({
-          productoId: Number(item.id),
+          productoId: isNaN(Number(item.id)) ? item.id : Number(item.id),
           nombre: item.nombre,
           cantidad: Number(item.cantidad),
           precioUnitario: Number(item.precio)
@@ -134,7 +142,9 @@ export default function Checkout() {
 
       const response = await api.post('/ordenes', ordenPayload);
       const ordenCreada = response.data;
-      const ordenId = ordenCreada?.numeroOrden || `ORD-${ordenCreada?.id || Math.floor(100000 + Math.random() * 900000)}`;
+      const ordenId =
+        ordenCreada?.numeroOrden ||
+        `ORD-${ordenCreada?.id || Math.floor(100000 + Math.random() * 900000)}`;
 
       localStorage.removeItem('carrito');
       window.dispatchEvent(new Event('carritoActualizado'));
@@ -145,7 +155,10 @@ export default function Checkout() {
       if (error.response?.status === 401 || error.response?.status === 403) {
         setErrorMsg('Tu sesión expiró o no tienes autorización. Vuelve a iniciar sesión.');
       } else {
-        setErrorMsg(error.response?.data?.message || 'No se pudo procesar la orden en el servidor. Revisa el stock disponible.');
+        setErrorMsg(
+          error.response?.data?.message ||
+            'No se pudo procesar la orden en el servidor. Revisa el stock disponible.'
+        );
       }
     } finally {
       setProcesando(false);
@@ -186,7 +199,6 @@ export default function Checkout() {
         )}
 
         <div className="row g-4">
-          {/* Formulario de Pago */}
           <div className="col-12 col-lg-7">
             <div className="card shadow-sm border-0 p-4 bg-white rounded-3">
               <h2 className="h5 fw-bold mb-3 text-success">Datos de Envío y Tarjeta</h2>
@@ -207,7 +219,6 @@ export default function Checkout() {
                   />
                 </div>
 
-                {/* Nombre: Solo Texto */}
                 <div className="mb-3">
                   <label className="form-label small fw-semibold text-secondary">
                     Nombre del titular
@@ -226,7 +237,6 @@ export default function Checkout() {
                   </small>
                 </div>
 
-                {/* Número: Solo Números */}
                 <div className="mb-3">
                   <label className="form-label small fw-semibold text-secondary">
                     Número de tarjeta
@@ -245,7 +255,6 @@ export default function Checkout() {
                   </small>
                 </div>
 
-                {/* Vencimiento y CVV: Solo Números */}
                 <div className="row g-2 mb-3">
                   <div className="col-6">
                     <label className="form-label small fw-semibold text-secondary">
@@ -289,7 +298,6 @@ export default function Checkout() {
                   </div>
                 </div>
 
-                {/* Switch de prueba para Error */}
                 <div className="form-check form-switch mb-4 p-3 bg-light rounded border">
                   <input
                     className="form-check-input ms-0 me-2"
@@ -315,13 +323,15 @@ export default function Checkout() {
             </div>
           </div>
 
-          {/* Resumen del Pedido */}
           <div className="col-12 col-lg-5">
             <div className="card shadow-sm border-0 p-4 bg-white rounded-3">
               <h2 className="h5 fw-bold mb-3 text-dark">Resumen del Pedido</h2>
               <ul className="list-group list-group-flush mb-3">
                 {items.map((it) => (
-                  <li key={it.id} className="list-group-item d-flex justify-content-between align-items-center px-0 small">
+                  <li
+                    key={it.id}
+                    className="list-group-item d-flex justify-content-between align-items-center px-0 small"
+                  >
                     <div>
                       <strong>{it.nombre}</strong>
                       <span className="text-muted d-block">{it.cantidad} unidad(es)</span>
