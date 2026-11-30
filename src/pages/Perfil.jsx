@@ -13,7 +13,9 @@ export default function Perfil() {
 
   useEffect(() => {
     const token = localStorage.getItem('token');
-    const userGuardado = JSON.parse(localStorage.getItem('usuario') || localStorage.getItem('user') || 'null');
+    const userGuardado = JSON.parse(
+      localStorage.getItem('usuario') || localStorage.getItem('user') || 'null'
+    );
 
     if (!token || !userGuardado) {
       navigate('/iniciar_sesion');
@@ -30,12 +32,24 @@ export default function Perfil() {
       const res = await api.get('/ordenes');
       const todasLasOrdenes = Array.isArray(res.data) ? res.data : [];
 
+      const correoUsuario = (user.correo || '').toLowerCase().trim();
+
       const misOrdenes = todasLasOrdenes.filter((orden) => {
-        const correoOrden = orden.usuario?.correo || orden.correoCliente || '';
+        const correoOrden = (
+          orden.clienteCorreo ||
+          orden.correoCliente ||
+          orden.usuario?.correo ||
+          orden.correo ||
+          ''
+        )
+          .toLowerCase()
+          .trim();
+
         const idOrden = orden.usuario?.id || orden.usuarioId;
+
         return (
-          (user.id && idOrden === user.id) ||
-          (user.correo && correoOrden.toLowerCase() === user.correo.toLowerCase())
+          (user.id && idOrden && String(idOrden) === String(user.id)) ||
+          (correoUsuario && correoOrden === correoUsuario)
         );
       });
 
@@ -62,7 +76,8 @@ export default function Perfil() {
 
   if (!usuario) return null;
 
-  const nombreCompleto = [usuario.nombre, usuario.apellidos].filter(Boolean).join(' ') || 'Cliente HuertoHogar';
+  const nombreCompleto =
+    [usuario.nombre, usuario.apellidos].filter(Boolean).join(' ') || 'Cliente HuertoHogar';
 
   return (
     <>
@@ -89,24 +104,28 @@ export default function Perfil() {
 
               <div className="small">
                 <p className="mb-2">
-                  <strong>Correo:</strong><br />
+                  <strong>Correo:</strong>
+                  <br />
                   <span className="text-muted">{usuario.correo}</span>
                 </p>
                 {usuario.region && (
                   <p className="mb-2">
-                    <strong>Región:</strong><br />
+                    <strong>Región:</strong>
+                    <br />
                     <span className="text-muted">{usuario.region}</span>
                   </p>
                 )}
                 {usuario.comuna && (
                   <p className="mb-2">
-                    <strong>Comuna:</strong><br />
+                    <strong>Comuna:</strong>
+                    <br />
                     <span className="text-muted">{usuario.comuna}</span>
                   </p>
                 )}
                 {usuario.direccion && (
                   <p className="mb-3">
-                    <strong>Dirección de envío:</strong><br />
+                    <strong>Dirección de envío:</strong>
+                    <br />
                     <span className="text-muted">{usuario.direccion}</span>
                   </p>
                 )}
@@ -118,7 +137,10 @@ export default function Perfil() {
                     Ir al Panel Administrador
                   </Link>
                 )}
-                <button onClick={handleCerrarSesion} className="btn btn-outline-danger btn-sm fw-semibold">
+                <button
+                  onClick={handleCerrarSesion}
+                  className="btn btn-outline-danger btn-sm fw-semibold"
+                >
                   Cerrar Sesión
                 </button>
               </div>
@@ -177,20 +199,23 @@ export default function Perfil() {
                                   className="list-group-item px-0 d-flex justify-content-between align-items-center"
                                 >
                                   <span>
-                                    {item.producto?.nombre || item.nombreProducto || 'Producto'} ×{' '}
+                                    {item.producto?.nombre || item.nombreProducto || item.nombre || 'Producto'} ×{' '}
                                     <strong>{item.cantidad}</strong>
                                   </span>
                                   <span>
                                     $
                                     {Number(
-                                      (item.precioUnitario || item.producto?.precio || 0) * item.cantidad
+                                      (item.precioUnitario || item.producto?.precio || 0) *
+                                        item.cantidad
                                     ).toLocaleString('es-CL')}
                                   </span>
                                 </li>
                               ))}
                             </ul>
                           ) : (
-                            <p className="small text-muted mb-0">Detalle de productos registrado en la orden.</p>
+                            <p className="small text-muted mb-0">
+                              Detalle de productos registrado en la orden.
+                            </p>
                           )}
                         </div>
                       </div>
